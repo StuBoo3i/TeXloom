@@ -72,7 +72,7 @@
   --signature-ready-border: #a9cbd8;
 }
 
-/* Shared layout for the three signature themes. */
+/* Shared layout for the signature and character themes. */
 :root[data-signature-theme] .app-shell:not(.focus-mode) .topbar {
   height: 54px;
   padding-inline: clamp(12px, 1.7vw, 24px);
@@ -190,11 +190,11 @@
 }
 
 /* Light signature themes give the shell, writing paper and preview distinct surfaces. */
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(body, .app-shell, .dashboard-shell, .standalone-pdf) {
+:root[data-light-signature-theme] :is(body, .app-shell, .dashboard-shell, .standalone-pdf) {
   background: var(--theme-page);
   color: var(--theme-text);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(
+:root[data-light-signature-theme] :is(
   .workspace-toolbar, .pane-title, .side-panel, .side-panel-header, .panel-project, .panel-card, .panel-action,
   .log-panel, .log-heading, .dashboard-project-card, .dashboard-icon-button, .dashboard-search,
   .workspace-menu-popover, .editor-tool-popover, .layout-menu, .modal, .insert-dialog, .review-dialog, .ai-diff-dialog,
@@ -204,35 +204,35 @@
   color: var(--theme-text);
   border-color: var(--theme-border);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(
+:root[data-light-signature-theme] :is(
   .topbar, .dashboard-nav, .workspace-sidebar, .side-rail, .preview-pane, .outline-heading, .editor-toolbar, .pdf-toolbar,
   .log-panel pre, .dashboard-card-actions, .appearance-settings, .insert-dialog-head, .insert-dialog-actions
 ) { border-color: var(--theme-border); }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(
+:root[data-light-signature-theme] :is(
   .side-rail, .dashboard-nav, .outline-heading, .preview-pane, .standalone-header, .log-panel pre, .agent-console-head
 ) {
   background: var(--signature-panel);
   color: var(--theme-text);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(.editor-pane, .editor-wrap, .visual-page) {
+:root[data-light-signature-theme] :is(.editor-pane, .editor-wrap, .visual-page) {
   background-color: var(--signature-page);
   color: var(--theme-text);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(
+:root[data-light-signature-theme] :is(
   .panel-project strong, .pane-title-label, .crumbs strong, .dashboard-project-heading h2, .dashboard-project-open strong,
   .workspace-location-menu h3, .workspace-root-dialog h2, .appearance-settings > strong, .outline-list button.active
 ) { color: var(--theme-accent-strong); }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(
+:root[data-light-signature-theme] :is(
   .panel-project small, .panel-file-title, .crumbs, .pane-subtitle, .save-state, .pdf-sync-hint, .pdf-empty,
   .layout-menu-title, .dashboard-project-date, .appearance-label, .appearance-settings label, .outline-list button small
 ) { color: var(--theme-muted); }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(
+:root[data-light-signature-theme] :is(
   .icon-button, .page-control, .zoom-control, .pdf-toolbar button, .outline-list button, .panel-file-row > button:first-child,
   .editor-mode-switch button, .workspace-menu-popover button, .editor-tool-popover button, .layout-menu button,
   .dashboard-nav-item, .dashboard-card-actions button, .agent-input-options button,
   .workspace-actions .soft-button, .workspace-actions .layout-trigger
 ) { color: var(--theme-muted); }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(
+:root[data-light-signature-theme] :is(
   .project-avatar, .panel-file-row small, .dashboard-nav-item.active, .editor-mode-switch button.active,
   .outline-list button.active, .layout-menu button.selected, .search-options button.active
 ) {
@@ -240,46 +240,46 @@
   color: var(--theme-accent-strong);
   box-shadow: none;
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(
+:root[data-light-signature-theme] :is(
   .editor-mode-switch, .focus-toggle, .appearance-settings select, .theme-options button:not(.selected)
 ) {
   background: var(--signature-control);
   color: var(--theme-muted);
   border-color: var(--signature-control-border);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .focus-toggle:is(:hover, .active) {
+:root[data-light-signature-theme] .focus-toggle:is(:hover, .active) {
   background: var(--theme-accent-soft);
   color: var(--theme-accent-strong);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(
+:root[data-light-signature-theme] :is(
   .workspace-menu-popover button, .editor-tool-popover button, .layout-menu button,
   .panel-file-row, .outline-list button, .dashboard-nav-item
 ):hover {
   background: var(--theme-accent-soft);
   color: var(--theme-accent-strong);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .local-badge {
+:root[data-light-signature-theme] .local-badge {
   color: var(--signature-ready-ink);
   background: var(--signature-ready-surface);
   border-color: var(--signature-ready-border);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .dashboard-welcome {
+:root[data-light-signature-theme] .dashboard-welcome {
   background: radial-gradient(ellipse at 96% 0%, var(--theme-accent-soft), transparent 65%), linear-gradient(115deg, var(--theme-surface), var(--theme-hero));
   border-color: var(--theme-border);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .dashboard-welcome p { color: var(--theme-muted); }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(.dashboard-project-card, .visual-page) {
+:root[data-light-signature-theme] .dashboard-welcome p { color: var(--theme-muted); }
+:root[data-light-signature-theme] :is(.dashboard-project-card, .visual-page) {
   box-shadow: 0 5px 20px color-mix(in srgb, var(--theme-text) 8%, transparent);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .pdf-page {
+:root[data-light-signature-theme] .pdf-page {
   background: #fff;
   box-shadow: 0 8px 22px color-mix(in srgb, var(--theme-text) 20%, transparent);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(.visual-editor, .pdf-stage, .outline-list) {
+:root[data-light-signature-theme] :is(.visual-editor, .pdf-stage, .outline-list) {
   scrollbar-width: thin;
   scrollbar-color: var(--signature-scroll) var(--signature-stage);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) :is(button, a, input, select, textarea):focus-visible {
+:root[data-light-signature-theme] :is(button, a, input, select, textarea):focus-visible {
   outline: 2px solid var(--theme-accent);
   outline-offset: 2px;
 }
@@ -288,21 +288,21 @@
 :root[data-theme=cobalt] .topbar .workspace-menu-trigger:is(:hover, .active) { background: #ffffff24; }
 :root[data-theme=cobalt] .topbar :is(button, a):focus-visible { outline-color: #c6d9ff; }
 
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .landing-page {
+:root[data-light-signature-theme] .landing-page {
   --lp-paper: var(--theme-page);
   --lp-ink: var(--theme-text);
   --lp-muted: var(--theme-muted);
   --lp-line: var(--theme-border);
   --lp-accent: var(--theme-accent);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .landing-page :is(.lp-header, .lp-footer, .lp-feature, .lp-hero-bottom) {
+:root[data-light-signature-theme] .landing-page :is(.lp-header, .lp-footer, .lp-feature, .lp-hero-bottom) {
   background: var(--theme-surface);
   border-color: var(--theme-border);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .lp-hero {
+:root[data-light-signature-theme] .lp-hero {
   background: radial-gradient(ellipse at 77% 32%, var(--theme-hero), transparent 70%), var(--signature-panel);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .landing-page :is(.lp-hero h1 em, .lp-kicker, .lp-section-index, .lp-nav-cta) {
+:root[data-light-signature-theme] .landing-page :is(.lp-hero h1 em, .lp-kicker, .lp-section-index, .lp-nav-cta) {
   color: var(--theme-accent-strong);
 }
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .lp-button-primary { background: var(--theme-accent); }
+:root[data-light-signature-theme] .lp-button-primary { background: var(--theme-accent); }

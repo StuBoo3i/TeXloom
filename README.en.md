@@ -5,6 +5,12 @@
   <p><strong>Visual writing · Local builds · Multi-provider AI</strong></p>
 </div>
 
+## TeXloom v1.0 is live · Ready-to-use Windows installer
+
+**[Download the Windows x64 installer](https://github.com/StuBoo3i/TeXloom/releases/download/v1.0.0/TeXloom-Setup-x64.exe)** · [Release notes and SHA-256 checksum](https://github.com/StuBoo3i/TeXloom/releases/tag/v1.0.0)
+
+Run the installer, then open TeXloom to write, preview, and compile PDFs in your browser. The installer includes Node.js, Tectonic, MinGit, and the resources for the Chinese LaTeX starter template. Install and sign in to your preferred Agent CLI separately if you want to use it.
+
 [简体中文 README](README.md) · [Product tour](https://stuboo3i.github.io/TeXloom/?lang=en) · [Visual editor](https://stuboo3i.github.io/TeXloom/?lang=en#visual) · [Multi-provider AI](https://stuboo3i.github.io/TeXloom/?lang=en#ai)
 
 ![TeXloom product tour showing Visual editing next to a PDF preview](docs/images/landing-hero.png)
@@ -18,6 +24,21 @@
 - **Manage projects locally.** Import ZIPs, clone GitHub repositories, move projects in bulk through folders, and organize the work with categories and tags.
 
 ## Install on Windows
+
+### Windows x64 installer
+
+Run `TeXloom-Setup-x64.exe`, then open TeXloom from the desktop or Start menu. The launcher starts the local server and opens the workspace in your default browser. Use the Windows notification area to reopen or exit TeXloom. The installer includes Node.js, MinGit, Tectonic, the editor, and the files needed to compile the Chinese starter template. Other LaTeX packages may be downloaded on first use.
+
+Install and sign in to your chosen Agent CLI separately, then select **Settings → Agent CLI → Refresh status**. Private GitHub repositories use the system Git authentication configuration. Application data lives in `%LOCALAPPDATA%\TeXloom` and is kept on upgrade or uninstall. You can register an existing project root in the workspace. If the source checkout is using port 3001, stop it before starting the installed app.
+
+To build the installer, install Node.js and NSIS on a Windows x64 build machine and run these commands at the repository root.
+
+```powershell
+npm ci --include=dev
+npm run package:windows
+```
+
+The installer and its SHA-256 checksum are written to `release/`.
 
 ### Requirements
 
@@ -67,6 +88,8 @@ The Vite frontend runs at [port 5173](http://127.0.0.1:5173/) and proxies API ca
 Open a project and select **Settings → Appearance → Interface language** to switch between English and simplified Chinese. The product tour and project list also have a language button. The preference is saved in your browser. Use `?lang=en` to open the English version from a link.
 
 Appearance settings let you choose the interface font, size, and theme. LaTeX continues to control your document language, page layout, and PDF fonts.
+
+**Settings → Appearance → Character theme** offers Hatsune Miku (Cyan Studio), Rem (Frostblue Library), Eriri (Honeygold Atelier), Mai Sakurajima (Violet Cinema), and Usagi Tsukino (Moonlit Observatory). Each has its own Code syntax colors and Visual palette, with artwork on the project dashboard and in the Files, Search, Agent CLI, and AI Assistant panels.
 
 ## Write, compile, and find your place
 

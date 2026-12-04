@@ -1,0 +1,408 @@
+:root[data-theme=rem] {
+  color-scheme: light;
+  --theme-page: #eaf1fa;
+  --theme-surface: #f8fbff;
+  --theme-text: #1b2d46;
+  --theme-muted: #526781;
+  --theme-border: #c9d9eb;
+  --theme-accent: #315eab;
+  --theme-accent-strong: #254984;
+  --theme-accent-soft: #d6e6ff;
+  --theme-accent-border: #829ec5;
+  --theme-hero: #dce8f9;
+  --signature-topbar: linear-gradient(105deg, #dce8f7, #f4f8fe 72%);
+  --signature-panel: #ecf3fb;
+  --signature-control: #f8fbff;
+  --signature-control-border: #b5c8df;
+  --signature-hover: #e3edfa;
+  --signature-stage: #dfe9f5;
+  --signature-stage-glow: #f7fbff;
+  --signature-page: #f8fbff;
+  --signature-page-wash: #dbe8fb65;
+  --signature-title-line: #6289bc;
+  --signature-button-sheen: linear-gradient(145deg, #ffffff18, #14355b22);
+  --signature-button-shadow: 0 2px 7px #34548a26;
+  --signature-scroll: #8ba3c3;
+  --signature-ready-ink: #294f78;
+  --signature-ready-surface: #edf5ff;
+  --signature-ready-border: #b8cde4;
+  --character-detail: #b9607a;
+  --character-reference: #31558f;
+  --character-citation: #814159;
+  --character-side-glow: #e0edff;
+  --character-selection: #d6e6ff;
+  --character-hero-focus: 15%;
+}
+
+:root[data-theme=eriri] {
+  color-scheme: light;
+  --theme-page: #f5edda;
+  --theme-surface: #fffbf0;
+  --theme-text: #382d27;
+  --theme-muted: #6e5b4b;
+  --theme-border: #e0ceae;
+  --theme-accent: #82551d;
+  --theme-accent-strong: #704518;
+  --theme-accent-soft: #f8e1a7;
+  --theme-accent-border: #b8955e;
+  --theme-hero: #f3dfb2;
+  --signature-topbar: linear-gradient(105deg, #f1dfb7, #fff9e9 73%);
+  --signature-panel: #f7edd9;
+  --signature-control: #fffaf0;
+  --signature-control-border: #d8bf96;
+  --signature-hover: #f2e4c6;
+  --signature-stage: #ece0c8;
+  --signature-stage-glow: #fffaeb;
+  --signature-page: #fffbf0;
+  --signature-page-wash: #fbe5bc58;
+  --signature-title-line: #9a6e35;
+  --signature-button-sheen: linear-gradient(145deg, #ffffff14, #4c2e1229);
+  --signature-button-shadow: 0 2px 7px #845e2d29;
+  --signature-scroll: #ab9473;
+  --signature-ready-ink: #375b50;
+  --signature-ready-surface: #eff2df;
+  --signature-ready-border: #cbd3b3;
+  --character-detail: #476797;
+  --character-reference: #304f80;
+  --character-citation: #753f53;
+  --character-side-glow: #f9edce;
+  --character-selection: #f8e1a7;
+  --character-hero-focus: 9%;
+}
+
+:root[data-theme=mai] {
+  color-scheme: dark;
+  --theme-page: #141320;
+  --theme-surface: #1e1c2d;
+  --theme-text: #f1ebfa;
+  --theme-muted: #bfb4ca;
+  --theme-border: #3c344e;
+  --theme-accent: #ccbcfa;
+  --theme-accent-strong: #e0d6ff;
+  --theme-accent-soft: #3e3356;
+  --theme-accent-border: #7f6b9e;
+  --theme-hero: #292239;
+  --dark-visual-paper: var(--theme-surface);
+  --night-panel: #191726;
+  --night-editor: #181625;
+  --night-control: #2a2439;
+  --night-control-border: #534668;
+  --night-hover: #352a48;
+  --night-action-ink: #251b35;
+  --night-teal: #b3d6dd;
+  --night-teal-soft: #24363f;
+  --night-scroll: #756587;
+  --night-error: #ffb5c7;
+  --night-error-soft: #4b2a3a;
+  --signature-topbar: linear-gradient(107deg, #2c2440, #1c192b 68%, #171524);
+  --signature-panel: var(--night-panel);
+  --signature-control: var(--night-control);
+  --signature-control-border: var(--night-control-border);
+  --signature-hover: var(--night-hover);
+  --signature-stage: var(--theme-page);
+  --signature-stage-glow: #292139;
+  --signature-page-wash: #493a6638;
+  --signature-title-line: #a48fc4;
+  --signature-button-sheen: linear-gradient(145deg, #ffffff34, #7d65c31b);
+  --signature-button-shadow: 0 2px 11px #ba9de92c;
+  --character-detail: #a0b8c2;
+  --character-reference: #b9d7e9;
+  --character-citation: #ebbdd2;
+  --character-side-glow: #29213b;
+  --character-selection: #493a66;
+  --character-hero-focus: 17%;
+  --character-side-opacity: .48;
+  --character-chat-opacity: .37;
+}
+
+:root[data-theme=sailor] {
+  color-scheme: light;
+  --theme-page: #5ba9cf;
+  --theme-surface: #f3e9cf;
+  --theme-text: #2e4255;
+  --theme-muted: #5a6670;
+  --theme-border: #dccdb0;
+  --theme-accent: #466a83;
+  --theme-accent-strong: #304e66;
+  --theme-accent-soft: #d6eaf3;
+  --theme-accent-border: #87aabc;
+  --theme-hero: #dceaf0;
+  --signature-topbar: linear-gradient(100deg, #61a9cd, #77b5d0);
+  --signature-panel: #f3e9cf;
+  --signature-control: #fbf6ea;
+  --signature-control-border: #cdbd99;
+  --signature-hover: #eee2c4;
+  --signature-stage: #e2edf1;
+  --signature-stage-glow: #eef3f2;
+  --signature-page: #fbf6ea;
+  --signature-page-wash: #f3e9cf48;
+  --signature-title-line: #90adbb;
+  --signature-button-sheen: linear-gradient(145deg, #ffffff2a, #a5813b0e);
+  --signature-button-shadow: 0 2px 7px #563f2318;
+  --signature-scroll: #8cabb9;
+  --signature-ready-ink: #294759;
+  --signature-ready-surface: #e4eff2;
+  --signature-ready-border: #a2bfcb;
+  --character-detail: #d98578;
+  --character-reference: #325978;
+  --character-citation: #87534e;
+  --character-side-glow: #f8edcf;
+  --character-selection: #d6eaf3;
+  --character-side-opacity: .35;
+  --character-chat-opacity: .26;
+  --character-hero-focus: 1%;
+  --character-dashboard-border: #b8c8c7;
+  --sailor-canvas-ink: #142d43;
+  --sailor-action: #ebd9b0;
+}
+
+:root[data-theme=sailor] .topbar :is(.brand-name, .workspace-menu-trigger, .top-help, .language-toggle),
+:root[data-theme=sailor] .dashboard-content :is(.section-kicker, .dashboard-project-heading h2, .dashboard-batch-bar > label, .dashboard-batch-bar > span) {
+  color: var(--sailor-canvas-ink);
+}
+:root[data-theme=sailor] .topbar .language-toggle { border-color: #487f9c; }
+:root[data-theme=sailor] .topbar { border-bottom-color: #91bfd0; }
+:root[data-theme=sailor] .app-shell:not(.focus-mode) .workspace { padding: 7px; }
+:root[data-theme=sailor] .app-shell:not(.focus-mode) :is(.sidebar-shell, .work-main) { border-radius: 8px; }
+:root[data-theme=sailor] :is(.primary-button, .search-row button, .ai-input button:last-child, .agent-input .primary, .agent-pending-actions .primary) {
+  background-color: var(--sailor-action);
+  color: var(--theme-text);
+  border-color: var(--signature-control-border);
+}
+:root[data-theme=sailor] :is(.primary-button, .search-row button, .ai-input button:last-child, .agent-input .primary, .agent-pending-actions .primary):hover:not(:disabled) {
+  background-color: #e6d2a3;
+}
+:root[data-theme=sailor] .panel-file-row.active {
+  background: #fbf3e1;
+  box-shadow: inset 2px 0 var(--character-detail);
+}
+:root[data-theme=sailor] .unsaved-dot { background-color: var(--character-detail); }
+:root[data-theme=sailor] :is(.character-sidebar-background, .character-welcome-art) { filter: saturate(.84); }
+
+:root[data-theme=miku] {
+  --character-detail: var(--miku-pink);
+  --character-rail-accent: var(--theme-accent);
+  --character-side-glow: #153139;
+  --character-selection: #24494c;
+  --character-side-opacity: .44;
+  --character-chat-opacity: .36;
+  --character-dashboard-wash: linear-gradient(115deg, #10272b, #0a191c 72%);
+  --character-dashboard-border: #31565b;
+}
+
+:root[data-character-theme] .topbar .brand-name { color: var(--theme-accent-strong); }
+:root[data-theme=mai] :is(.brand-mark, .standalone-brand img) { background: #f1edf9; border-color: #8f7ea5; }
+:root[data-character-theme] .visual-editor ::selection {
+  background: var(--character-selection);
+  color: var(--theme-text);
+}
+:root[data-character-theme] .visual-token.reference { color: var(--character-reference, var(--theme-accent-strong)); }
+:root[data-character-theme] .visual-token.citation { color: var(--character-citation, var(--miku-pink)); }
+:root[data-character-theme] .side-rail button.selected {
+  box-shadow: inset 2px 0 var(--character-rail-accent, var(--character-detail));
+}
+
+/* One art layer stays centered independently of the scrolling panel contents. */
+:root[data-character-theme] .side-panel[data-character-background] {
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(ellipse at center, var(--character-side-glow), var(--signature-panel) 76%);
+}
+.character-sidebar-background {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  max-height: 100%;
+  margin: auto;
+  object-fit: contain;
+  object-position: center;
+  opacity: var(--character-side-opacity, .35);
+  mask-image: radial-gradient(ellipse 77% 59% at center, #000 46%, transparent 100%);
+  pointer-events: none;
+  user-select: none;
+}
+.side-panel:is([data-character-background=agent], [data-character-background=ai]) .character-sidebar-background {
+  opacity: var(--character-chat-opacity, .27);
+}
+:root[data-character-theme] .side-panel[data-character-background] > :is(.agent-console, .side-panel-content) {
+  background: transparent;
+}
+:root[data-character-theme] .side-panel[data-character-background] :is(.agent-console-head, .outline-heading) {
+  background: color-mix(in srgb, var(--signature-panel) 78%, transparent);
+}
+:root[data-character-theme] .side-panel[data-character-background] :is(.agent-message.assistant, .agent-message.system, .agent-activity, .ai-result) {
+  background: color-mix(in srgb, var(--theme-surface) 83%, transparent);
+  border-radius: 6px;
+}
+:root[data-character-theme] .side-panel[data-character-background] :is(.agent-message.assistant, .agent-message.system) { padding: 5px 7px; }
+:root[data-character-theme] .side-panel[data-character-background] :is(.search-form label, .panel-empty, .ai-result > small) { color: var(--theme-muted); }
+:root[data-character-theme] .side-panel[data-character-background] :is(.panel-empty strong, .ai-result > strong) { color: var(--theme-text); }
+:root[data-character-theme] .side-panel[data-character-background] .panel-empty > span {
+  border: 1px solid var(--theme-accent-border);
+  background: var(--signature-control);
+  color: var(--theme-accent-strong);
+}
+:root[data-character-theme] .side-panel[data-character-background] .search-row button {
+  flex: none;
+  white-space: nowrap;
+}
+:root[data-character-theme] .side-panel[data-character-background] .ai-input { border-color: var(--theme-border); }
+:root[data-character-theme] .ai-input button:first-child { color: var(--theme-accent-strong); }
+:root[data-character-theme] .ai-result pre { background: var(--signature-control); color: var(--theme-text); }
+:root[data-character-theme] :is(.agent-input textarea, .ai-input textarea)::placeholder { color: var(--theme-muted); opacity: .86; }
+
+:root[data-character-theme] .dashboard-welcome.character-welcome {
+  position: relative;
+  isolation: isolate;
+  min-height: clamp(218px, 25vw, 310px);
+  align-items: center;
+  background: var(--character-dashboard-wash, linear-gradient(115deg, var(--theme-surface), var(--theme-hero)));
+  border: 1px solid var(--character-dashboard-border, var(--theme-border));
+}
+.character-welcome .dashboard-welcome-copy {
+  position: relative;
+  z-index: 1;
+  max-width: min(54%, 470px);
+}
+.character-welcome .dashboard-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: .10em;
+  color: var(--theme-accent-strong);
+}
+.character-welcome .dashboard-eyebrow::before {
+  content: '';
+  width: 16px;
+  height: 2px;
+  background: var(--character-detail);
+}
+.character-welcome .dashboard-welcome-copy h1 {
+  color: var(--theme-text);
+  margin-block: 12px;
+  font-family: Georgia, 'Songti SC', SimSun, serif;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -.02em;
+}
+.character-welcome-art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(49%, 480px);
+  height: 100%;
+  object-fit: cover;
+  object-position: center var(--character-hero-focus, 16%);
+  mask-image: linear-gradient(90deg, transparent, #000 26%);
+}
+.character-welcome[data-character=miku] .character-welcome-art {
+  width: min(67%, 720px);
+  object-position: right 7%;
+  mask-image: linear-gradient(90deg, transparent, #000 32%);
+}
+.character-welcome[data-character=sailor] .character-welcome-art { width: min(49%, 440px); }
+:root[data-character-theme] .dashboard-nav-separator { background: var(--theme-border); }
+:root[data-character-theme] .dashboard-search input { background: transparent; }
+:root[data-character-theme] :is(.dashboard-nav-title, .dashboard-nav-item.active) { color: var(--theme-accent-strong); }
+:root[data-character-theme] :is(.dashboard-project-heading h2 small, .dashboard-category) {
+  color: var(--theme-accent-strong);
+  background: var(--theme-accent-soft);
+}
+:root[data-character-theme] :is(.dashboard-batch-bar, .dashboard-nav-subtitle, .dashboard-project-main, .dashboard-card-tags) { color: var(--theme-muted); }
+:root[data-character-theme] .dashboard-actions .outline-button {
+  color: var(--theme-accent-strong);
+  background: var(--signature-control);
+  border-color: var(--theme-border);
+}
+:root[data-character-theme] .dashboard-actions .outline-button:hover { background: var(--signature-hover); }
+
+.character-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.character-theme-option[data-character=miku] { --portrait-accent: #72eadb; --portrait-ink: #0a1a20; }
+.character-theme-option[data-character=rem] { --portrait-accent: #c1d9ff; --portrait-ink: #172b47; }
+.character-theme-option[data-character=eriri] { --portrait-accent: #f8da93; --portrait-ink: #342619; }
+.character-theme-option[data-character=mai] { --portrait-accent: #d6c4ff; --portrait-ink: #211829; }
+.character-theme-option[data-character=sailor] { --portrait-accent: #f4e4be; --portrait-ink: #203b54; }
+.appearance-settings .character-theme-option {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  min-width: 0;
+  min-height: 109px;
+  aspect-ratio: 1.04;
+  overflow: hidden;
+  padding: 8px;
+  color: #fff;
+  text-align: left;
+  background: var(--portrait-ink);
+  border: 1px solid var(--signature-control-border, var(--theme-accent-border));
+  border-radius: 8px;
+}
+.character-theme-option img {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 34%;
+}
+.character-theme-option::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(0deg, var(--portrait-ink) 4%, color-mix(in srgb, var(--portrait-ink) 88%, transparent) 27%, transparent 69%);
+  pointer-events: none;
+}
+.appearance-settings .character-theme-option:hover { border-color: var(--theme-accent-strong); }
+.appearance-settings .character-theme-option[aria-pressed=true] {
+  border-color: var(--theme-accent);
+  box-shadow: 0 0 0 1px var(--theme-accent);
+}
+.character-theme-option-copy { overflow-wrap: anywhere; }
+.character-theme-option-copy :is(strong, small) { display: block; }
+.character-theme-option-copy strong { font-size: calc(12px * var(--ui-font-scale)); }
+.character-theme-option-copy small {
+  margin-top: 2px;
+  color: var(--portrait-accent);
+  font-size: calc(9px * var(--ui-font-scale));
+}
+.character-theme-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px;
+  color: var(--portrait-ink);
+  background: var(--portrait-accent);
+  border-radius: 50%;
+}
+
+:root[data-theme=mai] .landing-page { --lp-accent: var(--theme-accent); }
+:root[data-theme=mai] .lp-hero { background: radial-gradient(ellipse at 75% 36%, #332641, transparent 66%), var(--night-panel); }
+:root[data-theme=mai] :is(.lp-button-primary, .lp-button-primary:hover) {
+  background: var(--theme-accent);
+  color: var(--night-action-ink);
+}
+
+@media (max-width: 850px) {
+  :root[data-character-theme] .dashboard-welcome.character-welcome { min-height: 190px; }
+  .character-welcome .dashboard-welcome-copy { max-width: 56%; }
+}
+@media (max-width: 580px) {
+  :root[data-character-theme] .dashboard-welcome.character-welcome { align-items: flex-end; min-height: 246px; }
+  .character-welcome .dashboard-welcome-copy { max-width: none; }
+  .character-welcome .character-welcome-art {
+    width: 100%;
+    height: 76%;
+    object-position: center 23%;
+    mask-image: linear-gradient(#000 27%, transparent 94%);
+  }
+  .character-welcome[data-character=miku] .character-welcome-art { width: 100%; object-position: right 12%; }
+  .character-welcome[data-character=sailor] .character-welcome-art { width: 100%; object-position: center 6%; }
+}

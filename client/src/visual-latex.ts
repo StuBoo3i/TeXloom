@@ -171,7 +171,7 @@ function inline(source: string, start: number, end: number): InlineNode[] {
     if (/^(kaishu|itshape|bfseries|normalfont|noindent)$/.test(name)) { flush(i); i = textStart = afterName; continue }
     let node: InlineNode | null = null
     if (first && first.end < end && /^(textbf|textit|emph)$/.test(name)) node = { kind: name === 'textbf' ? 'bold' : 'italic', start: i, end: first.end + 1, value: first, raw: source.slice(i, first.end + 1), children: inline(source, first.start, first.end) }
-    else if (first && second && second.end < end && name === 'colorbox') node = { kind: 'highlight', name: source.slice(first.start, first.end), start: i, end: second.end + 1, value: second, raw: source.slice(i, second.end + 1), children: inline(source, second.start, second.end) }
+    else if (first && second && second.end < end && (name === 'colorbox' || name === 'TexloomHighlight')) node = { kind: 'highlight', name: source.slice(first.start, first.end), start: i, end: second.end + 1, value: second, raw: source.slice(i, second.end + 1), children: inline(source, second.start, second.end) }
     else if (first && second && second.end < end && name === 'href') node = { kind: 'link', start: i, end: second.end + 1, target: first, label: second, raw: source.slice(i, second.end + 1), children: inline(source, second.start, second.end) }
     else if (first && first.end < end && /^(ref|eqref|autoref|pageref|cref|Cref)$/.test(name)) node = { kind: 'reference', start: i, end: first.end + 1, value: first, raw: source.slice(i, first.end + 1) }
     else if (first && first.end < end && /^(cite|citep|citet|autocite|parencite)$/.test(name)) node = { kind: 'citation', start: i, end: first.end + 1, value: first, raw: source.slice(i, first.end + 1) }
@@ -474,7 +474,7 @@ function parseBlocks(source: string, bodyStart: number, bodyEnd: number, title?:
         continue
       }
     }
-    if (/^[ \t]*%/.test(rest) || /^[ \t]*\\(?!(?:textbf|textit|emph|colorbox|href|url|ref|eqref|autoref|pageref|cref|Cref|cite|citep|citet|autocite|parencite)\b|text(?:backslash|asciitilde|asciicircum)\{\}|[%$&#_{}])/.test(rest)) {
+    if (/^[ \t]*%/.test(rest) || /^[ \t]*\\(?!(?:textbf|textit|emph|colorbox|TexloomHighlight|href|url|ref|eqref|autoref|pageref|cref|Cref|cite|citep|citet|autocite|parencite)\b|text(?:backslash|asciitilde|asciicircum)\{\}|[%$&#_{}])/.test(rest)) {
       const environment = rest.match(/^[ \t]*\\begin\{([^}]+)\}/)
       let end = source.indexOf('\n', i)
       end = end < 0 || end > bodyEnd ? bodyEnd : end

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -7,6 +7,7 @@ import { aiSettingsView, readAiSettings, saveAiSettings } from '../server/ai-set
 import { anthropicDelta, providerRequest, providerText } from '../server/ai-provider.js'
 import { codexEvent, codexRunArgs, codexRunOutcome } from '../server/agent-cli.js'
 import { readCodexAccount } from '../server/codex-account.js'
+import { resolveCodexCommand } from '../server/codex-command.js'
 import { applySuggestedEdits, parseSuggestedEdits } from '../server/agent-edits.js'
 
 test('旧 DeepSeek 密钥配置迁移且不同服务商互不覆盖', async () => {
@@ -73,6 +74,26 @@ test('Codex 初次运行与续接均在草稿目录使用原生工作区写入�
   assert.equal(resumed.includes('--dangerously-bypass-approvals-and-sandbox'), false)
   assert.deepEqual(resumed.slice(-2), ['thread-id', '-'])
   assert.equal(first.includes('--sandbox'), false)
+})
+
+test('Windows 可从 Codex Desktop 找到 PATH 之外的 CLI，并优先使用 PATH 中已安装的版本', { skip: process.platform !== 'win32' }, async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'texloom-codex-command-'))
+  try {
+    const systemBin = path.join(root, 'system cli')
+    const desktopBin = path.join(root, 'OpenAI', 'Codex', 'bin')
+    const older = path.join(desktopBin, '0123456789abcdef', 'codex.exe')
+    const newer = path.join(desktopBin, 'fedcba9876543210', 'codex.exe')
+    const standalone = path.join(systemBin, 'codex.exe')
+    const env = { LocalAppData: root, Path: '"' + systemBin + '"' }
+    assert.equal(resolveCodexCommand(env), undefined)
+    for (const executable of [older, newer, standalone]) await mkdir(path.dirname(executable), { recursive: true })
+    await writeFile(older, '')
+    await writeFile(newer, '')
+    await utimes(older, new Date(0), new Date(0))
+    assert.equal(resolveCodexCommand(env), newer)
+    await writeFile(standalone, '')
+    assert.equal(resolveCodexCommand(env), standalone)
+  } finally { assert.equal(path.relative(os.tmpdir(), root).startsWith('..'), false); await rm(root, { recursive: true, force: true }) }
 })
 
 test('Codex 设置只读取当前配置目录的账号姓名和邮箱', async () => {

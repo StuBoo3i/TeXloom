@@ -31,27 +31,54 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
   const [streamIssue, setStreamIssue] = useState('')
   const [runFailed, setRunFailed] = useState(false)
   const [error, setError] = useState('')
+  const [sessionError, setSessionError] = useState('')
+  const [profileError, setProfileError] = useState('')
   const [reviewOpen, setReviewOpen] = useState(false)
   const output = useRef<HTMLDivElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
   const controller = useRef<AbortController | null>(null)
+  const sessionRequest = useRef(0)
+  const profileRequest = useRef(0)
   const currentProjectId = useRef(projectId)
   currentProjectId.current = projectId
   const profile = profiles.find(item => item.id === profileId) || profiles[0]
   const ready = !!profile?.status.installed && !!profile.status.authenticated
 
-  async function refresh() {
+  async function refreshSession() {
+    const request = ++sessionRequest.current
     try {
-      const [items, saved] = await Promise.all([agentApi<AgentProfile[]>('/api/agent/profiles'), agentApi<AgentSession>(`/api/projects/${projectId}/agent/session`)])
-      setProfiles(items); setSession(saved)
-    } catch (err) { setError(String(err)) }
+      const saved = await agentApi<AgentSession>(`/api/projects/${projectId}/agent/session`)
+      if (request !== sessionRequest.current || currentProjectId.current !== projectId) return
+      setSession(saved)
+      setSessionError('')
+    } catch (err) {
+      if (request !== sessionRequest.current || currentProjectId.current !== projectId) return
+      setSessionError(err instanceof TypeError ? t("暂时无法读取 Agent 会话。连接恢复后可点击刷新状态。") : t("刷新 Agent 会话失败：{0}", err instanceof Error ? err.message : String(err)))
+    }
+  }
+  async function refreshProfiles() {
+    const request = ++profileRequest.current
+    try {
+      const items = await agentApi<AgentProfile[]>('/api/agent/profiles')
+      if (request !== profileRequest.current || currentProjectId.current !== projectId) return
+      setProfiles(items)
+      setProfileError('')
+    } catch (err) {
+      if (request !== profileRequest.current || currentProjectId.current !== projectId) return
+      setProfileError(err instanceof TypeError ? t("暂时无法读取 Agent 账号状态。连接恢复后可点击刷新状态。") : t("刷新 Agent 账号状态失败：{0}", err instanceof Error ? err.message : String(err)))
+    }
+  }
+  function refresh() {
+    void refreshSession()
+    void refreshProfiles()
   }
   useEffect(() => {
     setSelected([])
     setPrompt(promptDrafts.get(projectId) || '')
     setProfileId(localStorage.getItem(key(projectId)) || 'codex-default')
-    setSession(null); setError(''); void refresh()
+    setSession(null); setError(''); setSessionError(''); setProfileError('')
+    refresh()
     return () => controller.current?.abort()
   }, [projectId])
   useEffect(() => { setSelectionPreview(null); setUseSelection(false) }, [activePath, projectId])
@@ -120,7 +147,11 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
           if (item.type === 'failed') { latestIssue = item.text || t("运行失败"); setRunFailed(true); setError(latestIssue) }
           if (item.type === 'complete') {
             receivedComplete = true
-            if (item.session) setSession(item.session)
+            if (item.session) {
+              ++sessionRequest.current
+              setSession(item.session)
+              setSessionError('')
+            }
             if (item.changed?.length) onApplied(item.changed)
             if (item.code === 0) {
               setError(''); setStreamIssue(''); setRunFailed(false)
@@ -135,12 +166,17 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
         promptDrafts.set(projectId, submittedPrompt)
         if (currentProjectId.current === projectId) setPrompt(submittedPrompt)
       }
-      setError(abort.signal.aborted ? t("已停止本次运行") : String(err))
+      if (!receivedComplete) {
+        const message = err instanceof TypeError
+          ? t("与 TeXloom 本地服务的连接中断。请刷新状态，确认本次运行的结果。")
+          : err instanceof Error ? err.message : String(err)
+        setError(abort.signal.aborted ? t("已停止本次运行") : message)
+      }
     }
-    finally { controller.current = null; setBusy(false); setStartedAt(null); void refresh() }
+    finally { controller.current = null; setBusy(false); setStartedAt(null); void refreshSession() }
   }
   return <section className="agent-console" aria-label={t("Agent CLI 功能区")} style={{ display: visible ? undefined : 'none' }}>
-    <header className="agent-console-head"><div><TerminalSquare size={16}/><strong>Agent CLI</strong></div><div><button title={t("Agent CLI 设置")} onClick={onSettings}><Settings2 size={15}/></button><button title={t("刷新状态")} onClick={() => void refresh()}><RefreshCw size={15}/></button><button title={t("关闭")} onClick={onClose}><X size={16}/></button></div></header>
+    <header className="agent-console-head"><div><TerminalSquare size={16}/><strong>Agent CLI</strong></div><div><button title={t("Agent CLI 设置")} onClick={onSettings}><Settings2 size={15}/></button><button title={t("刷新状态")} onClick={refresh}><RefreshCw size={15}/></button><button title={t("关闭")} onClick={onClose}><X size={16}/></button></div></header>
     <div className="agent-profile-bar"><label>{t("服务商与账号")}<select value={profile?.id || ''} onChange={event => selectProfile(event.target.value)}>{profiles.map(item => <option key={item.id} value={item.id}>{providerLabels[item.provider]} · {t(item.label)}</option>)}</select></label><span className={ready ? 'agent-ready' : 'agent-offline'}>{!profile?.status.installed ? t("未安装") : ready ? t("可运行") : t("待配置")}</span></div>
     <div className="agent-profile-note">{profile ? t(profile.status.detail) : t("正在检测 CLI…")}{profile?.status.account?.email && <small> · {profile.status.account.email}</small>}{profile?.shareContext && <small> {" " + t("· 共享最近 {0} 轮", profile.contextTurns)}</small>}{profile?.provider === 'codex' && <small>{" " + t("· 独立草稿 · 修改需审阅采纳")}</small>}</div>
     {!ready && <div className="agent-setup">{profile?.status.installed && profile.provider !== 'claude' && <button onClick={() => void login()}>{t("打开系统终端登录")}</button>}<button onClick={onSettings}>{t("账号设置")}</button></div>}
@@ -154,12 +190,13 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
         {busy && <div className="agent-activity" role="status" aria-live="polite"><strong>{runFailed ? t("请求未完成") : streamIssue ? t("连接重试中") : hasReply ? t("回复中") : t("等待模型回复")} · {elapsedSeconds}{" " + t("秒")}</strong><small>{t(streamIssue) || (profile && providerLabels[profile.provider] + t("正在处理当前请求"))}</small>{activity.map((item, index) => item.type === 'tool' ? <pre key={index}>› {item.text}</pre> : <div key={index}>{renderedReply(item.text)}</div>)}</div>}
         {!!session?.pending.length && <div className="agent-pending"><strong>{session.pending.length}{" " + t("个文件在草稿中")}</strong><p>{t("可以继续让当前或其他 Agent 完善。采纳前，原项目保持不变。")}</p><div className="agent-pending-paths">{session.pending.slice(0, 8).map(change => <span key={change.path}>{change.kind === 'created' ? t("新增") : change.kind === 'deleted' ? t("删除") : t("修改")} · {change.path}</span>)}{session.pending.length > 8 && <span>{t("还有 {0} 个文件", session.pending.length - 8)}</span>}</div><div className="agent-pending-actions"><button className="primary" onClick={() => setReviewOpen(true)}><FileText size={14}/>{t("查看差异并采纳")}</button></div></div>}
         {error && <p className="agent-error" role="alert">{t(error)}</p>}
+        {(sessionError || profileError) && <p className="agent-error" role="status">{sessionError || profileError}</p>}
       </div>
     </div>
     <div className="agent-input"><div className="agent-input-options">{profile?.provider === 'codex' ? <span className="agent-input-mode-label">{t("自由对话 · 独立草稿")}</span> : <select aria-label={t("运行模式")} value={mode} onChange={event => setMode(event.target.value as 'review' | 'edit')}><option value="review">{t("分析建议 · 不应用修改")}</option><option value="edit">{t("修改文件 · 先预览")}</option></select>}<button onClick={() => setShowFiles(!showFiles)}>{t("已选 {0} 个文件", selected.length)}</button><button onClick={() => setSelected(activePath ? [activePath] : [])}>{t("当前文件")}</button><button type="button" className={useSelection ? 'has-selection' : ''} title={t("点击后将当前编辑器选区附在下一条消息中")} onPointerEnter={() => setSelectionPreview(onGetSelection())} onFocus={() => setSelectionPreview(onGetSelection())} onClick={() => { const next = onGetSelection(); setSelectionPreview(next); setUseSelection(Boolean(next) && !useSelection) }}>{t("使用选区")}{useSelection && selectionPreview ? t(" · {0} 字", selectionPreview.end - selectionPreview.start) : ''}</button></div>
       {showFiles && <div className="agent-file-picker">{files.filter(item => item.type === 'file').slice(0, 500).map(file => <label key={file.path}><input type="checkbox" checked={selected.includes(file.path)} onChange={event => setSelected(old => event.target.checked ? [...old, file.path].slice(0, 20) : old.filter(path => path !== file.path))}/>{file.path}</label>)}</div>}
       <form onSubmit={event => { event.preventDefault(); void run() }}><textarea value={prompt} onChange={event => updatePrompt(event.target.value)} placeholder={t("询问当前项目，或描述希望修改的 LaTeX 文件…")} rows={3}/><button className="primary" type={busy ? 'button' : 'submit'} onClick={busy ? () => controller.current?.abort() : undefined} disabled={!busy && (!ready || !prompt.trim())}>{busy ? <X size={14}/> : <Play size={14}/>}{busy ? t("停止") : t("发送")}</button></form>
     </div>
-    {reviewOpen && <AgentReviewDialog projectId={projectId} onClose={() => setReviewOpen(false)} onApplied={onApplied} onRefresh={refresh} onBeforeApply={onBeforeRun} />}
+    {reviewOpen && <AgentReviewDialog projectId={projectId} onClose={() => setReviewOpen(false)} onApplied={onApplied} onRefresh={refreshSession} onBeforeApply={onBeforeRun} />}
   </section>
 }

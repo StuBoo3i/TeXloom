@@ -1,3 +1,4 @@
+import { defaultTex } from './project-template.js'
 import Fastify from 'fastify'
 import multipart from '@fastify/multipart'
 import fastifyStatic from '@fastify/static'
@@ -28,9 +29,12 @@ import { agentReviewVersion, type AgentResolution } from '../shared/agent-review
 import { automaticSnapshotLimit, type Snapshot } from '../shared/snapshots.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const defaultProjectsRoot = path.join(root, 'projects')
+const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as { version: string }
+const desktopDataRoot = process.env.TEXLOOM_DATA_ROOT
+const stateRoot = desktopDataRoot && path.isAbsolute(desktopDataRoot) ? path.resolve(desktopDataRoot) : root
+const defaultProjectsRoot = path.join(stateRoot, 'projects')
 const workspaceConfigFile = process.env.TEXLOOM_TEST_WORKSPACE_CONFIG && path.isAbsolute(process.env.TEXLOOM_TEST_WORKSPACE_CONFIG)
-  ? process.env.TEXLOOM_TEST_WORKSPACE_CONFIG : path.join(root, 'data', 'workspace.json')
+  ? process.env.TEXLOOM_TEST_WORKSPACE_CONFIG : path.join(stateRoot, 'data', 'workspace.json')
 let projectsRoot = defaultProjectsRoot
 let projectRoots = [defaultProjectsRoot]
 let workspaceConfigured = false
@@ -267,7 +271,7 @@ function validTag(input: unknown): string {
   return name
 }
 
-const tagsFile = path.join(root, 'data', 'project-tags.json')
+const tagsFile = path.join(stateRoot, 'data', 'project-tags.json')
 async function readTags(): Promise<string[]> {
   try { const value = JSON.parse(await readFile(tagsFile, 'utf8')) as unknown; return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, 100) : [] }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
@@ -527,10 +531,6 @@ async function listProjectFiles(id: string): Promise<FileEntry[]> {
   return result.sort((a, b) => a.path.localeCompare(b.path, 'zh-CN'))
 }
 
-function defaultTex(name: string): string {
-  return `\\documentclass[12pt,a4paper]{article}\n\\usepackage[UTF8]{ctex}\n\\usepackage{geometry}\n\\geometry{margin=2.5cm}\n\\title{${name.replace(/[{}\\]/g, '')}}\n\\author{TeXloom}\n\\date{\\today}\n\\begin{document}\n\\maketitle\n\\section{开始写作}\n在这里编写你的 LaTeX 文档。\n\\end{document}\n`
-}
-
 async function createProject(name: string): Promise<Project> {
   const clean = name.trim()
   if (!clean || clean.length > 80) fail(400, '项目名称须为 1 至 80 个字符')
@@ -684,7 +684,10 @@ app.setErrorHandler((error, _request, reply) => {
   reply.code(status).send({ error: status === 500 ? '服务器内部错误' : err.message })
 })
 
-app.get('/api/health', async () => ({ ok: true, tectonic: existsSync(tectonicPath), version: '0.1.0', agentReviewVersion }))
+app.get('/api/health', async (_request, reply) => {
+  if (stateRoot !== root) reply.header('X-TeXloom-Desktop', '1')
+  return { ok: true, tectonic: existsSync(tectonicPath), version, agentReviewVersion }
+})
 
 app.get<{ Querystring: { projectId?: string } }>('/api/workspace', async request => ({
   root: projectsRoot,
@@ -735,12 +738,12 @@ app.post<{ Body: { choice: 'current' | 'default' | 'selected'; token?: string } 
 })
 
 app.get('/api/ai/settings', async () => {
-  return aiSettingsView(await readAiSettings(root))
+  return aiSettingsView(await readAiSettings(stateRoot))
 })
 app.put<{ Body: { provider?: AiProviderId; apiKey?: string; clearKey?: boolean; model: string; maxOutputTokens: number; timeoutSeconds: number } }>('/api/ai/settings', async request => {
   const input = request.body
   if (!input?.provider || !Object.hasOwn(aiProviders, input.provider) || !/^[a-zA-Z0-9._:-]{1,120}$/.test(input?.model ?? '') || !Number.isInteger(input.maxOutputTokens) || input.maxOutputTokens < 256 || input.maxOutputTokens > 8192 || !Number.isInteger(input.timeoutSeconds) || input.timeoutSeconds < 10 || input.timeoutSeconds > 180) fail(400, 'AI 设置无效')
-  const settings = await readAiSettings(root)
+  const settings = await readAiSettings(stateRoot)
   settings.provider = input.provider
   const profile = settings.profiles[input.provider]
   profile.model = input.model
@@ -751,7 +754,7 @@ app.put<{ Body: { provider?: AiProviderId; apiKey?: string; clearKey?: boolean; 
     if (input.apiKey.length > 300) fail(400, 'API Key 过长')
     profile.encryptedKey = await protectKey(input.apiKey.trim())
   }
-  await saveAiSettings(root, settings)
+  await saveAiSettings(stateRoot, settings)
   return aiSettingsView(settings)
 })
 
@@ -764,7 +767,7 @@ app.post<{ Body: { mode: 'chat' | 'translate' | 'polish' | 'explain' | 'rewrite'
     const bytes = Buffer.from(input.imageDataUrl.slice(input.imageDataUrl.indexOf(',') + 1), 'base64')
     if (bytes.length > 8 * 1024 * 1024 || !(bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) || bytes[0] === 255 && bytes[1] === 216)) fail(400, '图片内容无效')
   }
-  const settings = await readAiSettings(root)
+  const settings = await readAiSettings(stateRoot)
   const profile = settings.profiles[settings.provider]
   if (!profile.encryptedKey) fail(400, '请先在设置中填写当前服务商的 API Key')
   const key = await unprotectKey(profile.encryptedKey)
@@ -840,7 +843,7 @@ app.post<{ Params: { id: string }; Body: { goal?: string; selectedText?: string;
   const selectedText = request.body?.selectedText ?? ''
   if (typeof goal !== 'string' || typeof selectedText !== 'string' || goal.length > 1000 || selectedText.length > 3000 || !(goal.trim() || selectedText.trim() || request.body?.includeLog)) fail(400, '请描述需求、选中源码或选择分析编译日志')
   const { source, hash } = await packageSource(request.params.id)
-  const settings = await readAiSettings(root)
+  const settings = await readAiSettings(stateRoot)
   const profile = settings.profiles[settings.provider]
   if (!profile.encryptedKey) fail(400, '请先在设置中填写当前服务商的 API Key')
   const key = await unprotectKey(profile.encryptedKey)
@@ -1624,7 +1627,7 @@ function agentAccess(request: { headers: Record<string, string | string[] | unde
   if (request.headers['x-texloom-agent'] !== '1') fail(403, 'Agent 请求缺少本地确认标记')
 }
 
-const agentSessionDir = path.join(root, 'data', 'agent-sessions')
+const agentSessionDir = path.join(stateRoot, 'data', 'agent-sessions')
 function agentSessionFile(id: string): string { projectDir(id); return path.join(agentSessionDir, `${id}.json`) }
 async function readAgentSession(id: string): Promise<AgentSession> {
   try { return normalizeAgentSession(JSON.parse(await readFile(agentSessionFile(id), 'utf8'))) }
@@ -1637,7 +1640,7 @@ async function writeAgentSession(id: string, value: AgentSession): Promise<void>
   await rename(`${file}.tmp`, file)
 }
 function agentStage(id: string): string {
-  const base = path.resolve(root, 'data', 'agent-workspaces')
+  const base = path.resolve(stateRoot, 'data', 'agent-workspaces')
   const stage = path.resolve(base, id)
   if (path.relative(base, stage).startsWith('..') || stage === base) fail(400, 'Agent 工作目录无效')
   return stage
@@ -1695,32 +1698,32 @@ async function agentSelectedSources(id: string, selected: string[], selectionPat
 
 app.get('/api/agent/providers', async request => {
   agentAccess(request)
-  const config = await readAgentConfig(root)
+  const config = await readAgentConfig(stateRoot)
   return Promise.all(Object.values(agentProviders).map(async provider => {
     const profile = config.profiles.find(item => item.provider === provider.id)!
-    return { id: provider.id, label: provider.label, ...await provider.status(await agentProfileEnvironment(root, profile), Boolean(profile.encryptedKey)) }
+    return { id: provider.id, label: provider.label, ...await provider.status(await agentProfileEnvironment(stateRoot, profile), Boolean(profile.encryptedKey)) }
   }))
 })
 app.get('/api/agent/profiles', async request => {
   agentAccess(request)
-  const config = await readAgentConfig(root)
-  return Promise.all(config.profiles.map(async profile => ({ ...agentProfileView(profile), status: await agentProviders[profile.provider].status(await agentProfileEnvironment(root, profile), Boolean(profile.encryptedKey)) })))
+  const config = await readAgentConfig(stateRoot)
+  return Promise.all(config.profiles.map(async profile => ({ ...agentProfileView(profile), status: await agentProviders[profile.provider].status(await agentProfileEnvironment(stateRoot, profile), Boolean(profile.encryptedKey)) })))
 })
 app.post<{ Body: { provider?: AgentProviderId; label?: string } }>('/api/agent/profiles', async request => {
   agentAccess(request)
   const { provider, label } = request.body ?? {}
   if (!provider || !Object.hasOwn(agentProviders, provider) || typeof label !== 'string' || !label.trim() || label.length > 40) fail(400, '账号资料无效')
-  const config = await readAgentConfig(root)
+  const config = await readAgentConfig(stateRoot)
   if (provider === 'doubao') fail(400, '豆包 CLI 尚未提供可靠的独立账号目录；目前使用系统默认账号')
   if (config.profiles.filter(item => item.provider === provider).length >= 8) fail(400, '此服务商最多保存 8 个账号')
   const profile = newAgentProfile(provider, label.trim())
   config.profiles.push(profile)
-  await writeAgentConfig(root, config)
+  await writeAgentConfig(stateRoot, config)
   return agentProfileView(profile)
 })
 app.patch<{ Params: { profileId: string }; Body: { label?: string; model?: string; effort?: string; timeoutSeconds?: number; contextTurns?: number; shareContext?: boolean; apiKey?: string; clearKey?: boolean } }>('/api/agent/profiles/:profileId', async request => {
   agentAccess(request)
-  const config = await readAgentConfig(root)
+  const config = await readAgentConfig(stateRoot)
   const profile = config.profiles.find(item => item.id === request.params.profileId)
   if (!profile) fail(404, 'Agent 账号不存在')
   const input = request.body ?? {}
@@ -1735,14 +1738,14 @@ app.patch<{ Params: { profileId: string }; Body: { label?: string; model?: strin
     if (input.clearKey) delete profile.encryptedKey
     else if (input.apiKey) { if (input.apiKey.length > 500) fail(400, 'API Key 过长'); profile.encryptedKey = await protectKey(input.apiKey) }
   }
-  await writeAgentConfig(root, config)
+  await writeAgentConfig(stateRoot, config)
   return agentProfileView(profile)
 })
 app.post<{ Params: { profileId: string } }>('/api/agent/profiles/:profileId/login', async request => {
   agentAccess(request)
-  const profile = (await readAgentConfig(root)).profiles.find(item => item.id === request.params.profileId)
+  const profile = (await readAgentConfig(stateRoot)).profiles.find(item => item.id === request.params.profileId)
   if (!profile) fail(404, 'Agent 账号不存在')
-  const env = await agentProfileEnvironment(root, profile)
+  const env = await agentProfileEnvironment(stateRoot, profile)
   const status = await agentProviders[profile.provider].status(env, Boolean(profile.encryptedKey))
   if (!status.installed) fail(404, status.detail)
   agentProviders[profile.provider].login(env)
@@ -1762,14 +1765,14 @@ app.post<{ Params: { id: string }; Body: { provider?: AgentProviderId; profileId
   const { provider = 'codex', profileId = 'codex-default', mode = 'review', prompt, files = [], selection } = request.body ?? {}
   if (!Object.hasOwn(agentProviders, provider) || !['review', 'edit'].includes(mode) || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 8000 || !Array.isArray(files) || files.length > 20 || files.some(file => typeof file !== 'string')) fail(400, 'Agent 请求无效')
   if (selection && (typeof selection.path !== 'string' || !Number.isSafeInteger(selection.start) || !Number.isSafeInteger(selection.end) || selection.start < 0 || selection.end <= selection.start || selection.end - selection.start > 30_000)) fail(400, '选区范围无效')
-  const profile = (await readAgentConfig(root)).profiles.find(item => item.id === profileId && item.provider === provider)
+  const profile = (await readAgentConfig(stateRoot)).profiles.find(item => item.id === profileId && item.provider === provider)
   if (!profile) fail(400, 'Agent 账号不存在或服务商不匹配')
   if (activeAgentProjects.has(id)) fail(409, '此项目已有 Agent 正在运行')
   const session = await readAgentSession(id)
   await refreshAgentDraft(id, session)
   for (const file of files) { const target = await safeFile(id, file); if (!(await stat(target)).isFile()) fail(400, '只能选择项目文件') }
   if (selection) { const target = await safeFile(id, selection.path); if (!(await stat(target)).isFile()) fail(400, '选区文件无效') }
-  const env = await agentProfileEnvironment(root, profile)
+  const env = await agentProfileEnvironment(stateRoot, profile)
   if (provider === 'claude' && profile.encryptedKey) env.ANTHROPIC_API_KEY = await unprotectKey(profile.encryptedKey)
   const status = await agentProviders[provider].status(env, Boolean(profile.encryptedKey))
   if (!status.installed || !status.authenticated) fail(400, status.detail)
@@ -1962,6 +1965,8 @@ app.post<{ Params: { id: string } }>('/api/projects/:id/agent/discard', async re
 
 const dist = path.join(root, 'dist')
 if (existsSync(dist)) await app.register(fastifyStatic, { root: dist, prefix: '/' })
+const monacoAssets = path.join(root, 'node_modules', 'monaco-editor', 'min', 'vs')
+if (existsSync(monacoAssets)) await app.register(fastifyStatic, { root: monacoAssets, prefix: '/monaco/vs/', decorateReply: false })
 const port = Number(process.env.PORT || 3001)
 await app.listen({ host: '127.0.0.1', port })
 console.log(`TeXloom API: http://127.0.0.1:${port}`)

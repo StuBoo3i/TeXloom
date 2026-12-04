@@ -35,7 +35,7 @@
   font: 13px/1.4 var(--ui-font-family, system-ui);
 }
 
-:root:is([data-theme=night], [data-theme=miku]) .agent-review-dialog {
+:root[data-dark-theme] .agent-review-dialog {
   --review-surface: var(--theme-surface);
   --review-panel: var(--night-panel);
   --review-text: var(--theme-text);
@@ -50,7 +50,7 @@
   --review-error-text: var(--night-error);
 }
 
-:root:is([data-theme=vermilion], [data-theme=cobalt]) .agent-review-dialog {
+:root[data-light-signature-theme] .agent-review-dialog {
   --review-surface: var(--theme-surface);
   --review-panel: var(--signature-panel);
   --review-text: var(--theme-text);

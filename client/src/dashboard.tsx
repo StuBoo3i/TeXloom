@@ -1,7 +1,7 @@
 import { getLanguage, t } from './i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { Archive, Check, ChevronRight, CloudUpload, FileText, FolderInput, FolderOutput, GitBranch, Layers3, Plus, RefreshCw, Search, Tag, Tags, Users, X } from 'lucide-react'
-import { mikuArtwork, type ThemeId } from './appearance'
+import { characterThemeFor, type ThemeId } from './appearance'
 import './dashboard.css'
 
 export type DashboardProject = { id: string; name: string; mainFile: string; createdAt: string; updatedAt: string; sharing?: 'personal' | 'shared'; archived?: boolean; tags?: string[] }
@@ -18,6 +18,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 const post = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 export function Dashboard({ theme, projects, onOpen, onRefresh, onCreate, onImportZip, onClone }: { theme: ThemeId; projects: DashboardProject[]; onOpen: (project: DashboardProject) => void; onRefresh: () => Promise<void>; onCreate: () => void; onImportZip: () => void; onClone: () => void }) {
+  const character = characterThemeFor(theme)
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   const [tags, setTags] = useState<string[]>([])
@@ -123,13 +124,13 @@ export function Dashboard({ theme, projects, onOpen, onRefresh, onCreate, onImpo
       {tags.map(name => <div className="dashboard-tag-nav" key={name}><button className={`dashboard-nav-item ${filter === `tag:${name}` ? 'active' : ''}`} onClick={() => setFilter(`tag:${name}`)}><Tag size={16} /><span>{name}</span><small>{projects.filter(item => item.tags?.includes(name)).length}</small></button><button className="dashboard-tag-more" title={t("管理标签 {0}", name)} onClick={() => setTagMenu(tagMenu === name ? null : name)}>···</button>{tagMenu === name && <div className="dashboard-tag-menu"><button onClick={() => { setTagMenu(null); renameTag(name) }}>{t("重命名")}</button><button onClick={() => { setTagMenu(null); removeTag(name) }}>{t("删除标签")}</button></div>}</div>)}
     </aside>
     <main className="dashboard-content">
-      <div className={'dashboard-welcome' + (theme === 'miku' ? ' miku-welcome' : '')}>
-        <div className="dashboard-welcome-copy"><span className="dashboard-eyebrow">{theme === 'miku' ? t("初音未来 · 青音工作室") : 'TEXLOOM · LOCAL WORKSPACE'}</span>
+      <div className={character ? 'dashboard-welcome character-welcome' : 'dashboard-welcome'} data-character={character?.id}>
+        <div className="dashboard-welcome-copy"><span className="dashboard-eyebrow">{character ? `${t(character.name)} · ${t(character.caption)}` : 'TEXLOOM · LOCAL WORKSPACE'}</span>
           <h1>{t("你的学术项目，井然有序。")}</h1>
           <p>{t("本地编辑与编译，按项目分类管理；需要协作时连接 GitHub 私有仓库。")}</p>
         </div>
-        {theme === 'miku'
-          ? <img className="miku-welcome-art" src={mikuArtwork} alt={t("初音未来在青光下写作的同人插画")} decoding="async" />
+        {character
+          ? <img className="character-welcome-art" src={character.artwork} alt={t(character.name)} decoding="async" />
           : <div className="dashboard-welcome-mark"><FileText size={48} strokeWidth={1.2} /></div>}
       </div>
       <div className="dashboard-actions"><button className="primary-button" onClick={onCreate}><Plus size={17} />{t("新建项目")}</button><button className="outline-button" onClick={() => void chooseImportFolder()} disabled={!!busy}><FolderInput size={17} />{t("从本地文件夹批量导入")}</button><button className="outline-button" onClick={onImportZip}><CloudUpload size={17} />{t("导入 ZIP")}</button><button className="outline-button" onClick={onClone}><GitBranch size={17} />{t("导入 GitHub")}</button></div>

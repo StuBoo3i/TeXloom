@@ -1,5 +1,5 @@
 import type * as Monaco from 'monaco-editor'
-import type { ThemeId } from './appearance'
+import { isDarkTheme, type ThemeId } from './appearance'
 
 export const latexLanguageId = 'texloom-latex'
 
@@ -10,9 +10,61 @@ const palettes: Record<ThemeId, { command: string; environment: string; heading:
   forest: { command: '29755A', environment: '67599A', heading: '33745E', format: '167885', reference: '92577C', key: '9B5860', comment: '648064', math: '7560A7', number: '91621C', text: '293C36' },
   night: { command: 'A3D6EC', environment: 'CCB8F3', heading: 'F5D5A0', format: '9BD9CA', reference: 'EAB1CA', key: 'F5BDAA', comment: 'A5B3AD', math: 'ECC285', number: 'ECC285', text: 'EEE9F0', background: '14151F', line: '211F2D' },
   miku: { command: '78E7E4', environment: 'B1C7FF', heading: '83F4D8', format: 'B6E2A9', reference: 'F6AACD', key: 'F5C6D8', comment: '91ACA9', math: 'B4CBFF', number: 'F2CB9B', text: 'DBEFED', background: '0B171B', line: '10252A' },
+  rem: { command: '285394', environment: '624487', heading: '223D73', format: '1C656F', reference: '84405F', key: '88495E', comment: '536A7F', math: '465396', number: '865522', text: '1B2D46', background: 'F8FBFF', line: 'EAF1FA' },
+  eriri: { command: '82551D', environment: '644873', heading: '6B4218', format: '38634D', reference: '304F80', key: '77465C', comment: '685C4F', math: '3B5486', number: '8A491E', text: '382D27', background: 'FFFBF0', line: 'F7EDDB' },
+  mai: { command: 'D0C2FF', environment: 'B2CCD9', heading: 'E3D6FF', format: 'AAD8C9', reference: 'E9B7D3', key: 'F3C5DB', comment: 'AEA3BB', math: 'BCD3EF', number: 'EBC698', text: 'F1EBFA', background: '181625', line: '272038' },
+  sailor: { command: '305B7B', environment: '565981', heading: '315571', format: '386765', reference: '87534E', key: '325978', comment: '5A6670', math: '395B7C', number: '7D5837', text: '2E4255', background: 'FBF6EA', line: 'F3E9CF' },
   vermilion: { command: '8A302B', environment: '754462', heading: '792821', format: '396752', reference: '804464', key: '904338', comment: '6E6355', math: '885044', number: '88521B', text: '342620', background: 'FFFBF4', line: 'F7ECE2' },
   cobalt: { command: '2148A0', environment: '654794', heading: '173779', format: '216A79', reference: '884473', key: '9B4559', comment: '536783', math: '4A569F', number: '86531E', text: '1B2E53', background: 'FBFDFF', line: 'EEF3FC' },
   eye: { command: '286D53', environment: '765393', heading: '216F74', format: '277B68', reference: '925176', key: '9A5A5B', comment: '65806D', math: '745AA4', number: '89651F', text: '263F33', background: 'E3F3E5', line: 'D6EBDA' },
+}
+
+const characterEditorColors: Partial<Record<ThemeId, Record<string, string>>> = {
+  sailor: {
+    'editorLineNumber.foreground': '#5A6670',
+    'editorLineNumber.activeForeground': '#304E66',
+    'editorCursor.foreground': '#466A83',
+    'editor.selectionBackground': '#D6EAF3',
+    'editor.inactiveSelectionBackground': '#E2EDF0',
+    'editorWidget.background': '#F3E9CF',
+    'editorWidget.border': '#DCCDB0',
+    'editorSuggestWidget.selectedBackground': '#D6EAF3',
+    'editorSuggestWidget.highlightForeground': '#304E66',
+  },
+  rem: {
+    'editorLineNumber.foreground': '#526781',
+    'editorLineNumber.activeForeground': '#254984',
+    'editorCursor.foreground': '#315EAB',
+    'editor.selectionBackground': '#D6E6FF',
+    'editorWidget.background': '#F8FBFF',
+    'editorWidget.border': '#B5C8DF',
+    'editorSuggestWidget.selectedBackground': '#E3EDFA',
+    'editorSuggestWidget.highlightForeground': '#254984',
+  },
+  eriri: {
+    'editorLineNumber.foreground': '#6E5B4B',
+    'editorLineNumber.activeForeground': '#704518',
+    'editorCursor.foreground': '#82551D',
+    'editor.selectionBackground': '#F8E1A7',
+    'editorWidget.background': '#FFFBF0',
+    'editorWidget.border': '#D8BF96',
+    'editorSuggestWidget.selectedBackground': '#F2E4C6',
+    'editorSuggestWidget.highlightForeground': '#704518',
+  },
+  mai: {
+    'editorLineNumber.foreground': '#B1A7C4',
+    'editorLineNumber.activeForeground': '#E3D6FF',
+    'editorCursor.foreground': '#CCBCFA',
+    'editor.selectionBackground': '#493A66',
+    'editor.inactiveSelectionBackground': '#352B4A',
+    'editorWidget.background': '#1E1C2D',
+    'editorWidget.border': '#534668',
+    'editorSuggestWidget.selectedBackground': '#352B4A',
+    'editorSuggestWidget.highlightForeground': '#E3D6FF',
+    'editorGutter.background': '#181625',
+    'diffEditor.insertedLineBackground': '#73B5AB33',
+    'diffEditor.removedLineBackground': '#D982B73B',
+  },
 }
 
 export function latexThemeName(theme: ThemeId): string { return `texloom-${theme}` }
@@ -58,7 +110,7 @@ export function registerLatexLanguage(monaco: typeof Monaco): void {
   })
   for (const [theme, palette] of Object.entries(palettes) as [ThemeId, typeof palettes[ThemeId]][]) {
     monaco.editor.defineTheme(latexThemeName(theme), {
-      base: theme === 'night' || theme === 'miku' ? 'vs-dark' : 'vs', inherit: true,
+      base: isDarkTheme(theme) ? 'vs-dark' : 'vs', inherit: true,
       rules: [
         { token: '', foreground: palette.text },
         { token: 'comment', foreground: palette.comment, fontStyle: 'italic' },
@@ -78,6 +130,7 @@ export function registerLatexLanguage(monaco: typeof Monaco): void {
       colors: {
         ...(palette.background ? { 'editor.background': `#${palette.background}` } : {}),
         ...(palette.line ? { 'editor.lineHighlightBackground': `#${palette.line}` } : {}),
+        ...characterEditorColors[theme],
         ...(theme === 'eye' ? { 'editorLineNumber.foreground': '#658373', 'editor.selectionBackground': '#B8DFC0' } : {}),
         ...(theme === 'vermilion' ? {
           'editorLineNumber.foreground': '#786258',

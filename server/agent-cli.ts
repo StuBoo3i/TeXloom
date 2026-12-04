@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStd
 import { rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { readCodexAccount, type CodexAccount } from './codex-account.js'
+import { resolveCodexCommand } from './codex-command.js'
 
 export type AgentProviderId = 'codex' | 'claude' | 'gemini' | 'doubao'
 export type AgentMode = 'review' | 'edit'
@@ -20,7 +21,7 @@ export interface CliAgentProvider {
 
 function spawnCli(command: string, args: string[], options: SpawnOptionsWithoutStdio): ChildProcessWithoutNullStreams {
   // npm 在 Windows 安装的命令是 .cmd；spawn(..., shell:false) 无法直接启动它。
-  if (process.platform === 'win32' && command !== 'codex') return spawn('cmd.exe', ['/d', '/s', '/c', command, ...args], { ...options, shell: false, stdio: ['pipe', 'pipe', 'pipe'] })
+  if (process.platform === 'win32' && !path.isAbsolute(command)) return spawn('cmd.exe', ['/d', '/s', '/c', command, ...args], { ...options, shell: false, stdio: ['pipe', 'pipe', 'pipe'] })
   return spawn(command, args, { ...options, shell: false, stdio: ['pipe', 'pipe', 'pipe'] })
 }
 
@@ -64,24 +65,32 @@ export function codexRunArgs(cwd: string, threadId: string | undefined, model: s
     : ['-C', cwd, '-s', 'workspace-write', '-a', 'never', 'exec', ...options, '-']
 }
 
+const codexMissing = '未找到 codex 命令，请先安装 Codex CLI'
+
 export const codexProvider: CliAgentProvider = {
   id: 'codex', label: 'Codex CLI',
   async status(env) {
-    const version = await runFixed('codex', ['--version'], env)
-    if (version.code !== 0) return { installed: false, authenticated: false, detail: '未找到 codex 命令，请先安装 Codex CLI' }
-    const login = await runFixed('codex', ['login', 'status'], env)
+    const executable = resolveCodexCommand(env)
+    if (!executable) return { installed: false, authenticated: false, detail: codexMissing }
+    const version = await runFixed(executable, ['--version'], env)
+    if (version.code !== 0) return { installed: false, authenticated: false, detail: codexMissing }
+    const login = await runFixed(executable, ['login', 'status'], env)
     const account = login.code === 0 && /using ChatGPT/i.test(login.output) ? await readCodexAccount(env) : undefined
     return { installed: true, authenticated: login.code === 0, detail: login.code === 0 ? login.output : '尚未登录 Codex CLI', ...(account ? { account } : {}) }
   },
   login(env) {
     if (process.platform !== 'win32') throw new Error('系统终端登录当前仅支持 Windows')
-    const child = spawn('powershell.exe', ['-NoExit', '-NoProfile', '-Command', 'codex login'], { shell: false, detached: true, windowsHide: false, stdio: 'ignore', env })
+    const executable = resolveCodexCommand(env)
+    if (!executable) throw new Error(codexMissing)
+    const child = spawn('powershell.exe', ['-NoExit', '-NoProfile', '-Command', '& $env:TEXLOOM_CODEX_EXECUTABLE login'], { shell: false, detached: true, windowsHide: false, stdio: 'ignore', env: { ...env, TEXLOOM_CODEX_EXECUTABLE: executable } })
     child.unref()
   },
-  run({ cwd, prompt, threadId, env, model, effort, timeoutSeconds, signal, onEvent }) {
+  async run({ cwd, prompt, threadId, env, model, effort, timeoutSeconds, signal, onEvent }) {
+    const executable = resolveCodexCommand(env)
+    if (!executable) throw new Error(codexMissing)
     return new Promise((resolve, reject) => {
       const args = codexRunArgs(cwd, threadId, model, effort)
-      const child: ChildProcessWithoutNullStreams = spawn('codex', args, { cwd, shell: false, windowsHide: true, env, stdio: ['pipe', 'pipe', 'pipe'] })
+      const child = spawnCli(executable, args, { cwd, windowsHide: true, env })
       let buffer = ''; let stderr = ''; let answer = ''; let currentThread = threadId; let settled = false
       let completed = false; let failure = ''; let lastError = ''; let timedOut = false
       const finishError = (error: Error) => { if (!settled) { settled = true; reject(error) } }

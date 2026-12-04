@@ -1,6 +1,6 @@
 import { setLanguage, t, useLanguage, type Language } from './i18n'
 import { Check } from 'lucide-react'
-import { mikuArtwork, signatureThemes, themes, type Appearance, type FontId } from './appearance'
+import { characterThemes, signatureThemes, themes, type Appearance, type FontId } from './appearance'
 import './appearance-settings.css'
 
 const fonts: { id: FontId; name: string }[] = [
@@ -32,12 +32,14 @@ export function AppearanceSettings({ value, onChange }: { value: Appearance; onC
       </button>)}
     </div>
     <span className="appearance-label">{t("角色主题")}</span>
-    <button type="button" className="miku-theme-option" aria-pressed={value.theme === 'miku'}
-      onClick={() => onChange({ ...value, theme: 'miku' })}>
-      <img src={mikuArtwork} loading="lazy" decoding="async" alt="" />
-      <span className="miku-theme-option-copy"><strong>{t("初音未来")}</strong><small>{t("青音工作室")}</small></span>
-      {value.theme === 'miku' && <Check className="miku-theme-check" size={15} aria-hidden="true" />}
-    </button>
+    <div className="character-theme-grid" role="group" aria-label={t("角色主题")}>
+      {characterThemes.map(theme => <button key={theme.id} type="button" className="character-theme-option"
+        data-character={theme.id} aria-pressed={value.theme === theme.id} onClick={() => onChange({ ...value, theme: theme.id })}>
+        <img src={theme.portrait} loading="lazy" decoding="async" alt="" />
+        <span className="character-theme-option-copy"><strong>{t(theme.name)}</strong><small>{t(theme.caption)}</small></span>
+        {value.theme === theme.id && <Check className="character-theme-check" size={15} aria-hidden="true" />}
+      </button>)}
+    </div>
     <span className="appearance-label">{t("其他配色")}</span>
     <div className="theme-options" role="group" aria-label={t("颜色风格")}>{themes.map(theme => <button key={theme.id} type="button" className={value.theme === theme.id ? 'selected' : ''} aria-pressed={value.theme === theme.id} onClick={() => onChange({ ...value, theme: theme.id })}><span className="theme-swatch" style={{ background: theme.swatch }} />{t(theme.name)}{value.theme === theme.id && <Check size={13} />}</button>)}</div>
     <p>{t("设置仅保存在本机浏览器，PDF 的排版与字体由 LaTeX 源码决定。")}</p>

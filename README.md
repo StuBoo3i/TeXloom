@@ -5,6 +5,12 @@
   <p><strong>可视化写作 · 本地编译 · 多服务商智能助手接力</strong></p>
 </div>
 
+## TeXloom v1.0 正式上线 · Windows EXE 安装即用
+
+**[下载 Windows x64 安装包](https://github.com/StuBoo3i/TeXloom/releases/download/v1.0.0/TeXloom-Setup-x64.exe)** · [查看发布说明与 SHA-256 校验](https://github.com/StuBoo3i/TeXloom/releases/tag/v1.0.0)
+
+双击安装，打开 TeXloom，即可在浏览器中写作、预览和编译 PDF。安装包自带 Node.js、Tectonic、MinGit 和中文模板所需的编译资源。Codex、Claude Code、Gemini 和豆包 CLI 按需自行安装并登录。
+
 [English README](README.en.md) · [在线浏览 TeXloom 产品介绍](https://stuboo3i.github.io/TeXloom/) · [查看 Visual 编辑模式](https://stuboo3i.github.io/TeXloom/#visual) · [了解多服务商 AI](https://stuboo3i.github.io/TeXloom/#ai)
 
 工作台可以在 **设置 → 外观 → 界面语言** 中选择简体中文或 English。产品介绍页右上角也能切换语言。[浏览英文介绍](https://stuboo3i.github.io/TeXloom/?lang=en)
@@ -154,6 +160,21 @@ flowchart LR
 
 ## 部署与启动（Windows 本机）
 
+### Windows 安装包
+
+双击 Windows x64 安装包 `TeXloom-Setup-x64.exe`，完成后从桌面或开始菜单打开 TeXloom。启动器会在本机后台启动服务并打开浏览器工作台。可从系统托盘打开或退出 TeXloom。安装包包含编辑器、Node.js、MinGit、Tectonic 和中文模板所需的编译资源。其他 LaTeX 宏包可在首次使用时按需下载。
+
+要接入 Codex、Claude Code、Gemini 或豆包，请自行安装对应 Agent CLI，登录后在「设置 → Agent CLI」点击「刷新状态」。GitHub 私有仓库使用系统 Git 的认证配置。安装版应用数据位于 `%LOCALAPPDATA%\TeXloom`，可在工作台登记已有项目根目录。升级与卸载会保留项目和应用数据。若源码版占用 `3001` 端口，请先退出源码版服务。
+
+在 Windows x64 的构建机器上安装 Node.js 与 NSIS，再从仓库根目录执行：
+
+```powershell
+npm ci --include=dev
+npm run package:windows
+```
+
+安装包和 SHA-256 校验文件生成在 `release/`。构建时会下载并校验随包分发的运行时，验证中文模板可使用本地缓存编译。
+
 ### 环境要求
 
 - Windows 10/11 和可用的桌面会话；本地文件夹选择功能需要桌面会话。
@@ -264,6 +285,8 @@ npm run dev
 ### 外观
 
 设置面板可调整界面语言、网页字体、字号和配色，包括午夜墨金、青音工作室与豆沙绿护眼。语言与外观设置保存在本机浏览器，编辑器字号可单独调整。切换界面语言时可以继续编辑当前项目，LaTeX 源码和 PDF 仍按文档自身的语言和字体配置排版。
+
+在 **设置 → 外观 → 角色主题** 中可以选择初音未来 · 青音工作室、雷姆 · 霜蓝书房、英梨梨 · 蜜金画室、樱岛麻衣 · 暮紫放映室或月野兔 · 月海观星台。每款主题都有自己的 Code 语法配色和 Visual 底色，项目首页、文件树、搜索、Agent CLI 与 AI 助手会展示对应的插画。
 
 ## GitHub 私有仓库协作
 

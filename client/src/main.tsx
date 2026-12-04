@@ -2,11 +2,13 @@ import { t, useLanguage } from './i18n'
 import { LanguageToggle } from './language-toggle'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import Editor from '@monaco-editor/react'
+import Editor, { loader } from '@monaco-editor/react'
 import type { OnMount } from '@monaco-editor/react'
 import type * as Monaco from 'monaco-editor'
 import * as pdfjsLib from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { version } from '../../package.json'
+import { pdfCanvasResolution } from './pdf-canvas'
 import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CloudUpload, Code2, Columns2, Download, ExternalLink, File, FilePlus2, FileText, Folder, FolderOpen, GitBranch, Home, LoaderCircle, Maximize2, Minimize2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Play, Plus, RefreshCw, Save, Search, Settings2, Trash2, Upload, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { Dashboard } from './dashboard'
 import { Landing } from './landing'
@@ -24,7 +26,7 @@ import { latexLanguageId, latexThemeName, registerLatexLanguage } from './latex-
 import { registerLatexCompletion, type CompletionContext } from './latex-completion'
 import { buildReferenceIndex, type IndexedSource } from './reference-index'
 import { VisualEditor } from './visual-editor'
-import { highlightColors } from './highlight'
+import { highlightColors, highlightLatex, highlightPreamble } from './highlight'
 import { draftCardKey, parseVisualLatex, replaceSourceSpan, type SourceSpan, type VisualBlock } from './visual-latex'
 import './styles.css'
 import './preview.css'
@@ -34,7 +36,9 @@ import './appearance.css'
 import './focus-mode.css'
 import './signature-workbench.css'
 import './miku-theme.css'
+import './character-themes.css'
 
+loader.config({ paths: { vs: '/monaco/vs' } })
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 applyAppearance(readAppearance())
 
@@ -61,7 +65,8 @@ function PdfPreview({ projectId, version, mode = 'full', target, onReverse }: { 
   const [pdf, setPdf] = useState<pdfjsLib.PDFDocumentProxy | null>(null)
   const [page, setPage] = useState(1)
   const [zoom, setZoom] = useState(1)
-  const [stageWidth, setStageWidth] = useState(500)
+  const [stageWidth, setStageWidth] = useState(0)
+  const [pixelRatio, setPixelRatio] = useState(() => window.devicePixelRatio || 1)
   const [rendered, setRendered] = useState({ page: 0, scale: 1 })
   const [unavailable, setUnavailable] = useState(false)
 
@@ -76,13 +81,25 @@ function PdfPreview({ projectId, version, mode = 'full', target, onReverse }: { 
 
   useEffect(() => {
     if (!stage.current) return
-    const observer = new ResizeObserver(entries => setStageWidth(entries[0]?.contentRect.width ?? 500))
+    const observer = new ResizeObserver(entries => setStageWidth(entries[0]?.contentRect.width ?? 0))
     observer.observe(stage.current)
     return () => observer.disconnect()
   }, [])
 
   useEffect(() => {
-    if (!pdf || !canvas.current) return
+    const resolution = window.matchMedia(`(resolution: ${pixelRatio}dppx)`)
+    const update = () => setPixelRatio(window.devicePixelRatio || 1)
+    resolution.addEventListener('change', update)
+    window.addEventListener('resize', update)
+    update()
+    return () => {
+      resolution.removeEventListener('change', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [pixelRatio])
+
+  useEffect(() => {
+    if (!pdf || !canvas.current || stageWidth <= 0) return
     let cancelled = false
     let renderTask: ReturnType<pdfjsLib.PDFPageProxy['render']> | undefined
     void pdf.getPage(page).then(pdfPage => {
@@ -91,16 +108,18 @@ function PdfPreview({ projectId, version, mode = 'full', target, onReverse }: { 
       const fitScale = Math.min(1.38, Math.max(.2, (stageWidth - 48) / naturalWidth))
       const viewport = pdfPage.getViewport({ scale: fitScale * zoom })
       const element = canvas.current
-      const ctx = element.getContext('2d')
-      if (!ctx) return
-      setRendered({ page, scale: viewport.scale })
-      element.width = viewport.width
-      element.height = viewport.height
-      renderTask = pdfPage.render({ canvasContext: ctx, viewport, canvas: element })
+      const resolution = pdfCanvasResolution(viewport.width, viewport.height, pixelRatio, zoom)
+      // SyncTeX uses page positions in CSS pixels, independent of the bitmap resolution.
+      element.style.width = `${viewport.width}px`
+      element.style.height = `${viewport.height}px`
+      element.width = resolution.width
+      element.height = resolution.height
+      setRendered(previous => previous.page === page && previous.scale === viewport.scale ? previous : { page, scale: viewport.scale })
+      renderTask = pdfPage.render({ canvas: element, viewport, transform: resolution.transform })
       void renderTask.promise.catch(() => {})
     })
     return () => { cancelled = true; renderTask?.cancel() }
-  }, [pdf, page, zoom, stageWidth])
+  }, [pdf, page, zoom, stageWidth, pixelRatio])
 
   useEffect(() => {
     if (pdf && target && target.page >= 1 && target.page <= pdf.numPages) setPage(target.page)
@@ -739,30 +758,28 @@ function App({ onExit }: { onExit: () => void }) {
   async function insertHighlight() {
     if (!project) throw new Error(t("请先打开项目"))
     const { range, text, model } = selectedRange()
-    const body = text || t("高亮文字")
-    const multiline = /\r?\n/.test(body)
-    const markup = multiline
-      ? `\\noindent\\colorbox{${highlightColor}}{%\n\\parbox{\\dimexpr\\linewidth-2\\fboxsep\\relax}{%\n${body}%\n}%\n}`
-      : `\\colorbox{${highlightColor}}{${body}}`
-    const packagePresent = (source: string) => /\\usepackage(?:\[[^\]]*\])?\{[^}]*\bxcolor\b[^}]*\}/.test(source)
+    const markup = highlightLatex(highlightColor, text || t("高亮文字"))
     let extra: { offset: number; text: string } | undefined
     if (activePath === project.mainFile) {
-      const source = model.getValue()
-      if (!packagePresent(source)) {
-        const offset = source.indexOf('\\begin{document}')
-        if (offset < 0) throw new Error(t("主文件没有 \\begin{document}"))
-        extra = { offset, text: '\\usepackage{xcolor}\n' }
-      }
+      const preamble = highlightPreamble(model.getValue())
+      if (preamble === null) throw new Error(t("主文件没有 \\begin{document}"))
+      extra = preamble
     } else {
+      const version = model.getVersionId()
+      const isActiveModel = () => projectIdRef.current === project.id && activePathRef.current === activePath
+        && editorRef.current?.getModel() === model && model.getVersionId() === version
       const url = `/api/projects/${project.id}/file?path=${encodeURIComponent(project.mainFile)}`
       const main = await api<{ content: string }>(url)
-      if (!packagePresent(main.content)) {
-        const offset = main.content.indexOf('\\begin{document}')
-        if (offset < 0) throw new Error(t("主文件没有 \\begin{document}"))
-        await api(url, json('PUT', { content: `${main.content.slice(0, offset)}\\usepackage{xcolor}\n${main.content.slice(offset)}` }))
+      if (!isActiveModel()) return
+      const preamble = highlightPreamble(main.content)
+      if (preamble === null) throw new Error(t("主文件没有 \\begin{document}"))
+      if (preamble) {
+        const { offset, text: definition } = preamble
+        await api(url, json('PUT', { content: main.content.slice(0, offset) + definition + main.content.slice(offset) }))
+        if (!isActiveModel()) return
       }
     }
-    replaceInEditor(range, markup, markup.indexOf(body), markup.indexOf(body) + body.length, extra)
+    replaceInEditor(range, markup.text, markup.start, markup.end, extra)
   }
 
   function changeHeading(level: number) {
@@ -1268,7 +1285,7 @@ function App({ onExit }: { onExit: () => void }) {
       case 'deleteProject': void deleteProject(); return
       case 'help': window.open('https://tectonic-typesetting.github.io/book/latest/', '_blank', 'noopener'); return
       case 'shortcuts': setShowShortcuts(true); return
-      case 'about': setNotice(t("TeXloom 0.1 · 本地 LaTeX 工作台")); setTimeout(() => setNotice(''), 5500); return
+      case 'about': setNotice(t("TeXloom {0} · 本地 LaTeX 工作台", version)); setTimeout(() => setNotice(''), 5500); return
       default: setNotice(t("无法识别此操作")); setTimeout(() => setNotice(''), 5500)
     }
   }

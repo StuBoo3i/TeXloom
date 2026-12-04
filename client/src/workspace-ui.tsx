@@ -14,7 +14,7 @@ import { PackageAdvicePanel } from './package-advice-panel'
 import { AiServiceSettings, type AiSettingsInput, type AiSettingsView } from './ai-service-settings'
 import { AgentConsole, type AgentSourceSelection } from './agent-console'
 import { AgentProfileSettings } from './agent-profile-settings'
-import { mikuSidebarArtwork, type Appearance } from './appearance'
+import { characterThemeFor, type Appearance } from './appearance'
 import { highlightColors } from './highlight'
 import { automaticSnapshotLimit, type Snapshot } from '../../shared/snapshots'
 
@@ -194,16 +194,16 @@ export function WorkspaceSidebar({ project, files, activePath, activePanel, onAg
     return next
   })
   const label = panelTabs.find(tab => tab.id === activePanel)?.label
-  const showMikuBackground = appearance.theme === 'miku'
-    && (activePanel === 'files' || activePanel === 'search' || activePanel === 'agent' || activePanel === 'ai')
+  const character = characterThemeFor(appearance.theme)
+  const artPanel = activePanel === 'files' || activePanel === 'search' || activePanel === 'agent' || activePanel === 'ai' ? activePanel : undefined
   const currentOutlineLine = outline.filter(entry => entry.file === activePath && entry.line <= activeOutlineLine).at(-1)?.line
   return <div className="workspace-sidebar">
     <nav className="side-rail" aria-label={t("侧栏功能")}>
       {panelTabs.filter(tab => tab.id !== 'settings').map(tab => <button key={tab.id} title={tab.label} aria-label={tab.label} aria-pressed={activePanel === tab.id} className={activePanel === tab.id ? 'selected' : ''} onClick={() => onPanelChange(activePanel === tab.id ? null : tab.id)}>{tab.icon}</button>)}
       <button title={t("设置")} aria-label={t("设置")} aria-pressed={activePanel === 'settings'} className={activePanel === 'settings' ? 'selected' : ''} onClick={() => onPanelChange(activePanel === 'settings' ? null : 'settings')}><Settings2 size={19} /></button>
     </nav>
-    <aside className="side-panel" aria-label={label} data-miku-background={showMikuBackground ? activePanel : undefined} style={{ display: activePanel ? undefined : 'none' }}>
-      {showMikuBackground && <img className="miku-sidebar-background" src={mikuSidebarArtwork} alt="" decoding="async" draggable={false} />}
+    <aside className="side-panel" aria-label={label} data-character-background={character ? artPanel : undefined} style={{ display: activePanel ? undefined : 'none' }}>
+      {character && artPanel && <img className="character-sidebar-background" src={character.portrait} alt="" decoding="async" draggable={false} />}
       {activePanel !== 'agent' && <div className="side-panel-header"><strong>{label}</strong><button className="side-icon" title={t("收起侧栏")} aria-label={t("收起侧栏")} onClick={() => onPanelChange(null)}><X size={17} /></button></div>}
       <AgentConsole visible={activePanel === 'agent'} projectId={project.id} files={files} activePath={activePath} onGetSelection={onAgentGetSelection} onBeforeRun={onAgentBeforeRun} onApplied={onAgentApplied} onSettings={() => { setSettingsSection('agent'); onPanelChange('settings') }} onClose={() => onPanelChange(null)} />
       {activePanel === 'files' && <div className="files-panel">

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { headingLine, imageLatex, linkLatex, listLatex, tableLatex } from '../client/src/latex-edit'
+import { highlightLatex, highlightPreamble } from '../client/src/highlight'
+import { parseVisualLatex } from '../client/src/visual-latex'
 import { buildOutline, replaceSource, searchSources } from '../client/src/project-analysis'
 
 test('LaTeX 插入模板生成可用命令', () => {
@@ -9,6 +11,29 @@ test('LaTeX 插入模板生成可用命令', () => {
   assert.match(tableLatex(2, 2, 'A|B\n1|2', '表', 'tab:a'), /A & B \\\\ \\hline/)
   assert.match(imageLatex('images/figure.png', '图', 'fig:a', 80), /\\includegraphics\[width=0\.80\\linewidth\]\{images\/figure\.png\}/)
   assert.equal(linkLatex('https://example.org', '示例'), '\\href{https://example.org}{示例}')
+})
+
+test('可断行高亮保留换行和选区，Visual 正常显示粗体与公式', () => {
+  const body = 'yellow!25 中文 \\textbf{加粗} 和 $x^2$\r\n同一段。\r\n\r\n第二段。'
+  const markup = highlightLatex('yellow!25', body)
+  assert.equal(markup.text, '\\TexloomHighlight{yellow!25}{yellow!25 中文 \\textbf{加粗} 和 $x^2$\r\n同一段。}\r\n\r\n\\TexloomHighlight{yellow!25}{第二段。}')
+  assert.equal(markup.text.slice(markup.start, markup.start + 9), 'yellow!25')
+  assert.equal(markup.text.slice(markup.end), '}')
+  const doc = parseVisualLatex('\\begin{document}\r\n' + markup.text + '\r\n\\end{document}')
+  const highlights = doc.blocks.flatMap(block => block.children?.filter(node => node.kind === 'highlight') ?? [])
+  assert.deepEqual(highlights.map(node => node?.kind), ['highlight', 'highlight'])
+  assert.deepEqual(highlights[0]?.children?.map(node => node.kind), ['text', 'bold', 'text', 'math', 'text'])
+})
+
+test('高亮定义插入主文件一次，保留源文件换行并复用 xcolor', () => {
+  const main = '\\documentclass{article}\r\n% \\begin{document}\r\n\\usepackage{amsmath, xcolor}\r\n\\begin{document}\r\nA\r\n\\end{document}'
+  const edit = highlightPreamble(main)!
+  assert.equal(edit.offset, main.lastIndexOf('\\begin{document}'))
+  assert.ok(!edit.text.includes('\\usepackage{xcolor}'))
+  assert.ok(!/(?<!\r)\n/.test(edit.text))
+  assert.equal(highlightPreamble(main.slice(0, edit.offset) + edit.text + main.slice(edit.offset)), undefined)
+  assert.match(highlightPreamble('\\begin{document}')!.text, /^\\usepackage\{xcolor\}/)
+  assert.equal(highlightPreamble('% \\begin{document}'), null)
 })
 
 test('多文件大纲按照 input 顺序生成', () => {
