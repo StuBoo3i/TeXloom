@@ -1,5 +1,5 @@
-import { t } from './i18n'
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { t, useLanguage } from './i18n'
+import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import katex from 'katex'
 import { Code2, Pencil, Play, Image as ImageIcon, Table2 } from 'lucide-react'
@@ -10,7 +10,7 @@ import { adjacentBlank, decodeText, draftCardKey, encodeText, parseVisualLatex, 
 import 'katex/dist/katex.min.css'
 import './visual-editor.css'
 
-type Edit = (span: SourceSpan, expected: string, replacement: string) => void
+type Edit = (span: SourceSpan, expected: string, replacement: string, typing?: boolean) => void
 type NavigateReference = (kind: 'reference' | 'citation', key: string) => void
 type ResumeEdit = { source: string; selection: SourceSpan; after: number }
 const VisualCompletion = createContext<{
@@ -234,7 +234,9 @@ function selectText(element: HTMLElement, start: number, end = start) {
 const argumentCommands = /^\\(?:ref|eqref|autoref|pageref|cref|Cref|cite|citep|citet|input|include)$/
 const commandDraftPattern = /^\\(?:[A-Za-z@]*|[A-Za-z@]+\*?(?:\[[^\]]*\])?[ \t]*\{[^{}\r\n]*)$/
 
-function Editable({ span, raw, prose = false, commitOnBlur = false, className = '', onEdit, onFocus, onBlur, onDeleteEmpty }: { span: SourceSpan; raw: string; prose?: boolean; commitOnBlur?: boolean; className?: string; onEdit: Edit; onFocus?: () => void; onBlur?: () => void; onDeleteEmpty?: () => void }) {
+const editableText = (field: HTMLElement) => field.childNodes.length === 1 && field.firstChild?.nodeType === Node.TEXT_NODE ? field.textContent ?? '' : field.innerText.replace(/\r/g, '')
+
+const Editable = memo(function Editable({ span, raw, prose = false, commitOnBlur = false, className = '', onEdit, onFocus, onBlur, onDeleteEmpty }: { span: SourceSpan; raw: string; prose?: boolean; commitOnBlur?: boolean; className?: string; onEdit: Edit; onFocus?: () => void; onBlur?: () => void; onDeleteEmpty?: () => void }) {
   const workspace = useContext(VisualCompletion)
   const element = useRef<HTMLSpanElement>(null)
   const [editing, setEditing] = useState(false)
@@ -265,11 +267,13 @@ function Editable({ span, raw, prose = false, commitOnBlur = false, className = 
       pendingSelection.current = null
     }
     return () => { focusVisualField.delete(field) }
-  })
-  const commit = (encoded: string) => {
+  }, [editing, span.start, span.end, raw, prose])
+  const commit = (encoded: string, typing = false) => {
     const { span: position, raw: expected } = current.current
     if (encoded === expected) return
-    onEdit(position, expected, encoded)
+    const previousBreaks = expected.match(/\r\n|\r|\n/g)?.join('')
+    const nextBreaks = encoded.match(/\r\n|\r|\n/g)?.join('')
+    onEdit(position, expected, encoded, typing && previousBreaks === nextBreaks)
     current.current = { span: { start: position.start, end: position.start + encoded.length }, raw: encoded }
   }
   const normalizeLines = (value: string) => (workspace?.crlf ?? raw.includes('\r\n')) ? value.replace(/(?<!\r)\n/g, '\r\n') : value
@@ -355,7 +359,7 @@ function Editable({ span, raw, prose = false, commitOnBlur = false, className = 
     commandDraft.current = null
     completion.dismiss()
     dirty.current = commitOnBlur
-    if (!commitOnBlur) commit(plainText(field.innerText.replace(/\r/g, '')))
+    if (!commitOnBlur) commit(plainText(editableText(field)), prose)
   }
   return <><span ref={element} {...completion.aria} className={`visual-editable ${className}`} data-source-start={span.start} data-source-end={span.end} contentEditable={editing} suppressContentEditableWarning spellCheck={false} role="textbox" aria-label={onDeleteEmpty ? t("编辑空行，按退格或删除键移除空行") : t("编辑文本")} onClick={event => {
     // A normal drag must cross text and rendered formulae. Enter editing only after a click.
@@ -377,7 +381,7 @@ function Editable({ span, raw, prose = false, commitOnBlur = false, className = 
       }
     })
   }} onFocus={() => { dirty.current = false; onFocus?.() }} onBlur={event => {
-    if (dirty.current) commit(plainText(event.currentTarget.innerText.replace(/\r/g, '')))
+    if (dirty.current) commit(plainText(editableText(event.currentTarget)))
     commandDraft.current = null
     dirty.current = false
     completion.dismiss()
@@ -398,22 +402,35 @@ function Editable({ span, raw, prose = false, commitOnBlur = false, className = 
     dirty.current = false
     onDeleteEmpty()
   }} />{completion.menu}</>
-}
+}, (before, after) =>
+  before.span.start === after.span.start && before.span.end === after.span.end && before.raw === after.raw &&
+  before.prose === after.prose && before.commitOnBlur === after.commitOnBlur && before.className === after.className &&
+  before.onEdit === after.onEdit && before.onFocus === after.onFocus && before.onBlur === after.onBlur && before.onDeleteEmpty === after.onDeleteEmpty)
 
-function MathPreview({ value, display }: { value: string; display: boolean }) {
+const mathMarkup = new Map<string, string>()
+const MathPreview = memo(function MathPreview({ value, display }: { value: string; display: boolean }) {
   const element = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     if (!element.current) return
     try {
-      katex.render(value, element.current, {
-        displayMode: display, throwOnError: false, trust: false, strict: 'ignore',
-        macros: { '\\AlgoCall': '\\operatorname{#1}(#2)' },
-      })
+      const key = (display ? '1' : '0') + value
+      let markup = mathMarkup.get(key)
+      if (markup === undefined) {
+        markup = katex.renderToString(value, {
+          displayMode: display, throwOnError: false, trust: false, strict: 'ignore',
+          macros: { '\\AlgoCall': '\\operatorname{#1}(#2)' },
+        })
+        if (markup.length <= 24_000) {
+          if (mathMarkup.size >= 256) mathMarkup.delete(mathMarkup.keys().next().value!)
+          mathMarkup.set(key, markup)
+        }
+      }
+      element.current.innerHTML = markup
     }
     catch { element.current.textContent = value }
   }, [value, display])
   return <span ref={element} className={display ? 'visual-math-render display' : 'visual-math-render'} />
-}
+})
 
 function MathEditor({ span, selectionSpan, value, previewValue, display, onEdit }: { span: SourceSpan; selectionSpan: SourceSpan; value: string; previewValue?: string; display: boolean; onEdit: Edit }) {
   const workspace = useContext(VisualCompletion)
@@ -615,7 +632,8 @@ function findViewportBlock(container: HTMLElement, y: number): HTMLElement | und
   }
 }
 
-export function VisualEditor({ source, completionContext, projectId, file, assetPath, draftCards, onToggleDraft, onEdit, onCompileCard, onReviewCard, onUndo, onRedo, onShortcut, onFocus, onBlur, onSelection, onViewport, onNavigateReference, target }: { source: string; completionContext: CompletionContext; projectId: string; file: string; assetPath: (name: string) => string; draftCards: string[]; onToggleDraft: (block: VisualBlock) => void; onEdit: Edit; onCompileCard: (block: VisualBlock) => Promise<string>; onReviewCard: (block: VisualBlock) => void; onUndo: () => void; onRedo: () => void; onShortcut: (command: 'save' | 'bold' | 'italic') => void; onFocus: () => void; onBlur: () => void; onSelection: (span: SourceSpan) => void; onViewport: (offset: number) => void; onNavigateReference: NavigateReference; target: { offset: number; serial: number } | null }) {
+export const VisualEditor = memo(function VisualEditor({ source, completionContext, projectId, file, assetPath, draftCards, onToggleDraft, onEdit, onCompileCard, onReviewCard, onUndo, onRedo, onShortcut, onFocus, onBlur, onSelection, onViewport, onNavigateReference, target }: { source: string; completionContext: CompletionContext; projectId: string; file: string; assetPath: (name: string) => string; draftCards: string[]; onToggleDraft: (block: VisualBlock) => void; onEdit: Edit; onCompileCard: (block: VisualBlock) => Promise<string>; onReviewCard: (block: VisualBlock) => void; onUndo: () => void; onRedo: () => void; onShortcut: (command: 'save' | 'bold' | 'italic') => void; onFocus: () => void; onBlur: () => void; onSelection: (span: SourceSpan) => void; onViewport: (offset: number) => void; onNavigateReference: NavigateReference; target: { offset: number; serial: number } | null }) {
+  const language = useLanguage()
   const document = useMemo(() => parseVisualLatex(source), [source])
   const blankBlocks = useMemo(() => {
     const result: VisualBlock[] = []
@@ -629,11 +647,19 @@ export function VisualEditor({ source, completionContext, projectId, file, asset
   const [continuation, setContinuation] = useState<{ request: ResumeEdit; host: HTMLElement | null } | null>(null)
   const resumed = useRef<ResumeEdit | null>(null)
   const queuedResume = useRef<ResumeEdit | null>(null)
-  const requestResume = (request: ResumeEdit) => {
+  const requestResume = useMemo(() => (request: ResumeEdit) => {
     queuedResume.current = request
     setResume(request)
-  }
+  }, [])
   const continuationHere = continuation?.request === resume && resume.source === source ? continuation : null
+  const sourceRef = useRef(source)
+  sourceRef.current = source
+  const continuationOffset = continuationHere?.request.after
+  const crlf = source.includes('\r\n')
+  const completion = useMemo(() => ({
+    get source() { return sourceRef.current },
+    context: completionContext, resume: requestResume, continuationOffset, navigateReference: onNavigateReference, crlf,
+  }), [completionContext, requestResume, continuationOffset, onNavigateReference, crlf, language])
   useLayoutEffect(() => {
     const host = root.current
     if (!host || !resume || resume.source !== source || resumed.current === resume) return
@@ -897,10 +923,10 @@ export function VisualEditor({ source, completionContext, projectId, file, asset
   }} onPointerUp={event => { const block = (event.target as HTMLElement).closest<HTMLElement>('[data-block-start]'); queueMicrotask(() => { if (!captureSelection() && block) onSelection({ start: Number(block.dataset.blockStart), end: Number(block.dataset.blockStart) }); const selection = window.getSelection(); if (selection && !selection.isCollapsed && root.current && !root.current.contains(window.document.activeElement)) root.current.focus({ preventScroll: true }) }) }} onKeyUp={captureSelection} onFocusCapture={() => queueMicrotask(captureSelection)} onKeyDown={event => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return
     if ((event.ctrlKey || event.metaKey) && !event.altKey && ['s', 'b', 'i'].includes(event.key.toLowerCase())) { event.preventDefault(); captureSelection(); onShortcut(({ s: 'save', b: 'bold', i: 'italic' } as const)[event.key.toLowerCase() as 's' | 'b' | 'i']); return }
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') { event.preventDefault(); (event.target as HTMLElement).blur(); onUndo() }
-    if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'y' || (event.shiftKey && event.key.toLowerCase() === 'z'))) { event.preventDefault(); (event.target as HTMLElement).blur(); onRedo() }
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') { event.preventDefault(); root.current?.focus({ preventScroll: true }); onUndo() }
+    if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'y' || (event.shiftKey && event.key.toLowerCase() === 'z'))) { event.preventDefault(); root.current?.focus({ preventScroll: true }); onRedo() }
   }}>
-    <VisualCompletion.Provider value={{ source, context: completionContext, resume: requestResume, continuationOffset: continuationHere?.request.after, navigateReference: onNavigateReference, crlf: source.includes('\r\n') }}>
+    <VisualCompletion.Provider value={completion}>
       <div className="visual-page" ref={page}>{!document.documentFound && <p className="visual-warning">{t("未找到完整文档结构，当前以源码块显示。")}</p>}{document.blocks.map(renderBlock)}</div>
       {continuationHere?.host && createPortal(
         <Editable className="visual-continuation" span={{ start: continuationHere.request.after, end: continuationHere.request.after }} raw="" prose
@@ -917,4 +943,4 @@ export function VisualEditor({ source, completionContext, projectId, file, asset
         />, continuationHere.host)}
     </VisualCompletion.Provider>
   </div>
-}
+})

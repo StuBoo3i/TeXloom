@@ -16,6 +16,10 @@
 .visual-table-hint{display:block;margin:0 0 8px;color:var(--theme-accent-strong,#587892);font:10px var(--ui-font-family,system-ui)}.visual-media-preview table{width:100%;font-family:Georgia,'Noto Serif CJK SC','SimSun',serif;line-height:1.6}.visual-media-preview td{vertical-align:top;overflow-wrap:anywhere}.visual-media-preview td:first-child{white-space:nowrap}.visual-media-preview .visual-math{vertical-align:middle}
 .visual-page{min-height:100%;margin:8px auto 16px;padding-top:24px}
 .visual-blank-line{min-height:1.8em}.visual-blank-editable{display:block;width:100%;min-height:1.8em;padding:0 .35em}.visual-blank-editable:empty:before{content:'在此输入';color:var(--theme-accent-strong,#6a8aa0);opacity:0;pointer-events:none}.visual-blank-line:hover .visual-blank-editable:empty:before,.visual-blank-editable:focus:empty:before{opacity:.45}
+.visual-page > .visual-paragraph:not(:focus-within) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 2lh;
+}
 .editor-preview.layout-editor .visual-page{width:min(calc(100% - 36px),1280px);padding-inline:clamp(28px,4.5vw,76px)}
 .visual-math:not(.display){display:inline-block;max-width:100%;vertical-align:-.22em;white-space:nowrap}
 .visual-math-render{user-select:all;-webkit-user-select:all}

@@ -5,9 +5,11 @@
   <p><strong>可视化写作 · 本地编译 · 多服务商智能助手接力</strong></p>
 </div>
 
-## TeXloom v1.01 · Antigravity CLI 与 Windows 安装包
+## TeXloom v1.02 · 长会话与长文档性能优化
 
-**[下载 Windows x64 安装包](https://github.com/StuBoo3i/TeXloom/releases/download/v1.01/TeXloom-Setup-x64.exe)** · [发布说明与 SHA-256 校验](https://github.com/StuBoo3i/TeXloom/releases/tag/v1.01)
+**[下载 Windows x64 安装包](https://github.com/StuBoo3i/TeXloom/releases/download/v1.02/TeXloom-Setup-x64.exe)** · [发布说明与 SHA-256 校验](https://github.com/StuBoo3i/TeXloom/releases/tag/v1.02)
+
+Agent CLI 在长会话中打字、粘贴和接收流式回复更流畅。Code 和 Visual 增量更新引用与大纲索引，减少长文档连续编辑和保存时的开销。
 
 **接入 Antigravity CLI。** 按需安装 Google 的 `agy`，确认 `agy acp --help` 可用。在 TeXloom 的「设置 → Agent CLI」选择 **Antigravity CLI** 并刷新状态。同一 Windows 用户下已有的 Antigravity 登录可以复用。自动检测失败时，可填写 `agy.exe` 的绝对路径。项目保留原生会话，Agent 修改先进入独立草稿，由你查看差异后采纳。 [Google 安装指引](https://antigravity.google/docs/cli/tutorial/) · [ACP 文档](https://antigravity.google/docs/ide/extensions/acp/)
 

@@ -5,24 +5,39 @@ export type SearchHit = { file: string; line: number; column: number; match: str
 const textExtensions = /\.(tex|bib|sty|cls|txt|md|csv|tikz)$/i
 export function isSearchableFile(path: string): boolean { return textExtensions.test(path) }
 
-export function buildOutline(sources: Map<string, string>, mainFile: string): OutlineEntry[] {
+type OutlinePart = OutlineEntry | string
+export type OutlineCache = Map<string, { source: string; parts: OutlinePart[] }>
+const headingLevels: Record<string, number> = { section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5 }
+
+function indexOutlineFile(file: string, source: string): OutlinePart[] {
+  const parts: OutlinePart[] = []
+  for (const [index, line] of source.split(/\r?\n/).entries()) {
+    const uncommented = line.replace(/(^|[^\\])%.*/, '$1')
+    for (const match of uncommented.matchAll(/\\(section|subsection|subsubsection|paragraph|subparagraph)\*?(?:\[[^\]]*\])?\{([^{}]+)\}/g)) parts.push({ file, line: index + 1, level: headingLevels[match[1]], title: match[2] })
+    for (const match of uncommented.matchAll(/\\(?:input|include)\{([^{}]+)\}/g)) parts.push(match[1])
+  }
+  return parts
+}
+
+export function buildOutline(sources: Map<string, string>, mainFile: string, cache?: OutlineCache): OutlineEntry[] {
   const entries: OutlineEntry[] = []
   const visited = new Set<string>()
-  const levels: Record<string, number> = { section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5 }
+  if (cache) for (const file of cache.keys()) if (!sources.has(file)) cache.delete(file)
   function visit(file: string) {
     if (visited.has(file)) return
     visited.add(file)
     const source = sources.get(file)
     if (!source) return
-    for (const [index, line] of source.split(/\r?\n/).entries()) {
-      const uncommented = line.replace(/(^|[^\\])%.*/, '$1')
-      for (const match of uncommented.matchAll(/\\(section|subsection|subsubsection|paragraph|subparagraph)\*?(?:\[[^\]]*\])?\{([^{}]+)\}/g)) entries.push({ file, line: index + 1, level: levels[match[1]], title: match[2] })
-      for (const match of uncommented.matchAll(/\\(?:input|include)\{([^{}]+)\}/g)) {
-        const name = match[1].endsWith('.tex') ? match[1] : `${match[1]}.tex`
+    const previous = cache?.get(file)
+    const parts = previous?.source === source ? previous.parts : indexOutlineFile(file, source)
+    if (parts !== previous?.parts) cache?.set(file, { source, parts })
+    for (const part of parts) {
+      if (typeof part === 'string') {
+        const name = part.endsWith('.tex') ? part : `${part}.tex`
         const base = file.includes('/') ? file.slice(0, file.lastIndexOf('/') + 1) : ''
         const candidate = `${base}${name}`
         visit(sources.has(candidate) ? candidate : name)
-      }
+      } else entries.push(part)
     }
   }
   visit(mainFile)

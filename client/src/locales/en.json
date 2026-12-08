@@ -899,6 +899,7 @@
   "运行失败": "Run failed",
   "运行失败（{0}）": "Run failed ({0})",
   "Agent 单条消息最多 30,000 字符": "Each Agent message can contain up to 30,000 characters.",
+  "显示更早消息": "Show earlier messages",
   "在 GitHub 发起 Pull Request ↗": "Open a pull request on GitHub ↗",
   "在 Visual 或 Code 中编辑同一份 LaTeX。": "Edit the same LaTeX in Visual or Code.",
   "在单独的选项卡中打开 PDF": "Open PDF in a new tab",

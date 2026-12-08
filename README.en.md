@@ -5,9 +5,11 @@
   <p><strong>Visual writing · Local builds · Multi-provider AI</strong></p>
 </div>
 
-## TeXloom v1.01 · Antigravity CLI and Windows installer
+## TeXloom v1.02 · Faster long chats and documents
 
-**[Download the Windows x64 installer](https://github.com/StuBoo3i/TeXloom/releases/download/v1.01/TeXloom-Setup-x64.exe)** · [Release notes and SHA-256 checksum](https://github.com/StuBoo3i/TeXloom/releases/tag/v1.01)
+**[Download the Windows x64 installer](https://github.com/StuBoo3i/TeXloom/releases/download/v1.02/TeXloom-Setup-x64.exe)** · [Release notes and SHA-256 checksum](https://github.com/StuBoo3i/TeXloom/releases/tag/v1.02)
+
+Typing, pasting, and receiving streamed replies feel smoother in long Agent CLI chats. Code and Visual update reference and outline indexes incrementally, reducing work when editing and saving large documents.
 
 **Connect Antigravity CLI.** Install Google's `agy` separately and confirm that `agy acp --help` works. Select **Antigravity CLI** under **Settings → Agent CLI** and refresh its status. It can reuse a valid Antigravity sign-in for the same Windows user. Enter the absolute path to `agy.exe` if automatic detection fails. Each project keeps its native session, and edits go into a separate draft for you to review and apply. [Google setup guide](https://antigravity.google/docs/cli/tutorial/) · [ACP documentation](https://antigravity.google/docs/ide/extensions/acp/)
 

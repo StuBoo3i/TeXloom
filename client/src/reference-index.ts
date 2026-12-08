@@ -132,11 +132,18 @@ function texEntries(file: string, source: string): ReferenceIndex {
   return { references, citations }
 }
 
+const indexedEntries = new WeakMap<IndexedSource, ReferenceIndex>()
+
 export function buildReferenceIndex(sources: IndexedSource[]): ReferenceIndex {
   const references: ReferenceItem[] = []; const citations: CitationItem[] = []
   const seenReferences = new Set<string>(); const seenCitations = new Set<string>()
-  for (const { file, source } of sources) {
-    const index = /\.bib$/i.test(file) ? { references: [], citations: bibEntries(file, source) } : /\.tex$/i.test(file) ? texEntries(file, source) : { references: [], citations: [] }
+  for (const entry of sources) {
+    const { file, source } = entry
+    let index = indexedEntries.get(entry)
+    if (!index) {
+      index = /\.bib$/i.test(file) ? { references: [], citations: bibEntries(file, source) } : /\.tex$/i.test(file) ? texEntries(file, source) : { references: [], citations: [] }
+      indexedEntries.set(entry, index)
+    }
     for (const item of index.references) if (!seenReferences.has(item.value)) { references.push(item); seenReferences.add(item.value) }
     for (const item of index.citations) if (item.value && !seenCitations.has(item.value)) { citations.push(item); seenCitations.add(item.value) }
   }

@@ -1,7 +1,8 @@
 import { t, useLanguage } from './i18n'
 import { LanguageToggle } from './language-toggle'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { startTransition, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
 import Editor, { loader } from '@monaco-editor/react'
 import type { OnMount } from '@monaco-editor/react'
 import type * as Monaco from 'monaco-editor'
@@ -20,14 +21,14 @@ import { InsertDialog, type ImageSource, type InsertKind } from './insert-dialog
 import { ReviewDialog, type ReviewDraft } from './review-dialog'
 import { AiDiffDialog } from './ai-diff-dialog'
 import { headingLine, listLatex, newAssetPath } from './latex-edit'
-import { buildOutline, isSearchableFile, replaceSource, searchSources, type OutlineEntry, type SearchHit, type SearchOptions } from './project-analysis'
+import { buildOutline, isSearchableFile, replaceSource, searchSources, type OutlineCache, type SearchHit, type SearchOptions } from './project-analysis'
 import { applyAppearance, fontFamilies, readAppearance, saveAppearance, type Appearance } from './appearance'
 import { latexLanguageId, latexThemeName, registerLatexLanguage } from './latex-language'
 import { registerLatexCompletion, type CompletionContext } from './latex-completion'
 import { buildReferenceIndex, type IndexedSource } from './reference-index'
 import { VisualEditor } from './visual-editor'
 import { highlightColors, highlightLatex, highlightPreamble } from './highlight'
-import { draftCardKey, parseVisualLatex, replaceSourceSpan, type SourceSpan, type VisualBlock } from './visual-latex'
+import { draftCardKey, parseVisualLatex, type SourceSpan, type VisualBlock } from './visual-latex'
 import './styles.css'
 import './preview.css'
 import './layout.css'
@@ -58,6 +59,12 @@ async function api<T>(url: string, options?: RequestInit): Promise<T> {
   return response.json() as Promise<T>
 }
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+function useCurrentCallback<Args extends unknown[], Result>(callback: (...args: Args) => Result) {
+  const current = useRef(callback)
+  current.current = callback
+  return React.useCallback((...args: Args) => current.current(...args), [])
+}
 
 function FocusToggle({ active, onToggle }: { active: boolean; onToggle: () => void }) {
   return <button type="button" className={`focus-toggle ${active ? 'active' : ''}`} aria-label={active ? t("退出专注模式") : t("开启专注模式")} title={active ? t("退出专注模式（Esc）") : t("开启专注模式")} onClick={onToggle}>
@@ -235,7 +242,9 @@ function App({ onExit }: { onExit: () => void }) {
   const [selectedText, setSelectedText] = useState('')
   const [insertSources, setInsertSources] = useState<{ projectId: string; files: IndexedSource[] }>({ projectId: '', files: [] })
   const insertIndexSerial = useRef(0)
-  const [outline, setOutline] = useState<OutlineEntry[]>([])
+  const indexWrites = useRef<{ projectId: string; revision: number; files: Map<string, { revision: number; item: IndexedSource }> }>({ projectId: '', revision: 0, files: new Map() })
+  const [liveIndexedSource, setLiveIndexedSource] = useState<(IndexedSource & { projectId: string }) | null>(null)
+  const outlineCache = React.useMemo<OutlineCache>(() => new Map(), [project?.id])
   const [searchHits, setSearchHits] = useState<SearchHit[]>([])
   const [searchBusy, setSearchBusy] = useState(false)
   const [searchError, setSearchError] = useState('')
@@ -252,6 +261,8 @@ function App({ onExit }: { onExit: () => void }) {
   const aiTarget = useRef<{ path: string; selection: Monaco.Selection; original: string } | null>(null)
   const aiController = useRef<AbortController | null>(null)
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
+  const visualTyping = useRef(false)
+  const visualRenderTimer = useRef<number | undefined>(undefined)
   const contentRef = useRef(content)
   contentRef.current = content
   const savedContentRef = useRef(savedContent)
@@ -268,6 +279,34 @@ function App({ onExit }: { onExit: () => void }) {
   const visualTargetSerialRef = useRef(0)
   useEffect(() => { visualSelectionRef.current = null }, [editorMode, activePath, project?.id])
   useEffect(() => () => window.clearTimeout(visualOutlineTimerRef.current), [editorMode, activePath, project?.id])
+  useEffect(() => {
+    if (editorMode !== 'visual') return
+    // Bring DOM offsets up to date before selection, navigation, or shortcut handling.
+    const finishTyping = () => {
+      if (visualRenderTimer.current !== undefined) flushSync(publishVisualEdits)
+    }
+    const beforeShortcut = (event: KeyboardEvent) => {
+      if (!event.isComposing && (event.ctrlKey || event.metaKey || event.altKey || /^(Arrow|Home|End|Page|Tab|Escape|Enter)/.test(event.key))) finishTyping()
+    }
+    const beforeBlur = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest('.visual-editor')) finishTyping()
+    }
+    const beforeCommandInput = (event: Event) => {
+      const input = event as InputEvent
+      if (input.data?.includes('\\')) finishTyping()
+    }
+    window.addEventListener('pointerdown', finishTyping, true)
+    window.addEventListener('keydown', beforeShortcut, true)
+    window.addEventListener('focusout', beforeBlur, true)
+    window.addEventListener('beforeinput', beforeCommandInput, true)
+    return () => {
+      window.removeEventListener('pointerdown', finishTyping, true)
+      window.removeEventListener('keydown', beforeShortcut, true)
+      window.removeEventListener('focusout', beforeBlur, true)
+      window.removeEventListener('beforeinput', beforeCommandInput, true)
+      clearVisualRender()
+    }
+  }, [editorMode, activePath, project?.id])
   React.useLayoutEffect(() => {
     if ((editorMode === 'visual' && activePath.endsWith('.tex')) || pendingCodeRestoreRef.current === null) return
     const offset = pendingCodeRestoreRef.current
@@ -285,16 +324,19 @@ function App({ onExit }: { onExit: () => void }) {
     })
     return () => { cancelAnimationFrame(firstFrame); cancelAnimationFrame(secondFrame) }
   }, [editorMode, activePath])
-  const storedInsertIndex = React.useMemo(() => buildReferenceIndex(insertSources.projectId === project?.id ? insertSources.files.filter(item => item.file !== activePath) : []), [insertSources, project?.id, activePath])
-  const activeInsertIndex = React.useMemo(() => buildReferenceIndex(activePath ? [{ file: activePath, source: content }] : []), [activePath, content])
-  const references = React.useMemo(() => [...activeInsertIndex.references, ...storedInsertIndex.references.filter(item => !activeInsertIndex.references.some(active => active.value === item.value))], [activeInsertIndex, storedInsertIndex])
-  const citations = React.useMemo(() => [...activeInsertIndex.citations, ...storedInsertIndex.citations.filter(item => !activeInsertIndex.citations.some(active => active.value === item.value))], [activeInsertIndex, storedInsertIndex])
+  const indexedFiles = React.useMemo(() => {
+    const saved = insertSources.projectId === project?.id ? insertSources.files : []
+    if (!liveIndexedSource || liveIndexedSource.projectId !== project?.id || liveIndexedSource.file !== activePath) return saved
+    return [liveIndexedSource, ...saved.filter(item => item.file !== activePath)]
+  }, [insertSources, liveIndexedSource, project?.id, activePath])
+  const { references, citations } = React.useMemo(() => buildReferenceIndex(indexedFiles), [indexedFiles])
+  const outline = React.useMemo(() => project ? buildOutline(new Map(indexedFiles.filter(item => item.file.endsWith('.tex')).map(item => [item.file, item.source])), project.mainFile, outlineCache) : [], [indexedFiles, project?.mainFile, project?.id, outlineCache])
   const completionContext = useRef<CompletionContext>({ references: [], citations: [], files: [] })
-  completionContext.current = {
+  completionContext.current = React.useMemo(() => ({
     references,
     citations,
     files,
-  }
+  }), [references, citations, files])
   const splitRef = useRef<HTMLDivElement>(null)
   const pendingSelection = useRef<{ path: string; selection: Monaco.Selection } | null>(null)
   const commandRef = useRef<(command: string) => void>(() => {})
@@ -372,24 +414,17 @@ function App({ onExit }: { onExit: () => void }) {
   }, [project?.id])
 
   useEffect(() => {
-    if (!project) { setOutline([]); return }
-    let cancelled = false
-    const projectId = project.id
-    const mainFile = project.mainFile
-    const texFiles = files.filter(file => file.type === 'file' && file.path.endsWith('.tex')).slice(0, 100)
-    void Promise.allSettled(texFiles.map(async file => ({ path: file.path, content: (await api<{ content: string }>(`/api/projects/${projectId}/file?path=${encodeURIComponent(file.path)}`)).content }))).then(results => {
-      if (cancelled) return
-      const sources = new Map(results.filter((result): result is PromiseFulfilledResult<{ path: string; content: string }> => result.status === 'fulfilled').map(result => [result.value.path, result.value.content]))
-      setOutline(buildOutline(sources, mainFile))
-    })
-    return () => { cancelled = true }
-  }, [project?.id, project?.mainFile, files])
-
-  const insertIndexFiles = files.filter(file => file.type === 'file' && /\.(tex|bib)$/i.test(file.path)).map(file => file.path).join('\u0000')
-  useEffect(() => {
     if (!project) { setInsertSources({ projectId: '', files: [] }); return }
     void loadInsertIndex().catch(showError)
-  }, [project?.id, activePath, insertIndexFiles])
+  }, [project?.id, files])
+
+  useEffect(() => {
+    if (!project || !/\.(tex|bib)$/i.test(activePath)) return
+    const timer = window.setTimeout(() => {
+      startTransition(() => setLiveIndexedSource({ projectId: project.id, file: activePath, source: content }))
+    }, 180)
+    return () => window.clearTimeout(timer)
+  }, [project?.id, activePath, content])
 
   useEffect(() => {
     if (!project) return
@@ -442,9 +477,9 @@ function App({ onExit }: { onExit: () => void }) {
       if (previous) await previous
       try {
         await api(`/api/projects/${projectId}/file?path=${encodeURIComponent(path)}`, json('PUT', { content: source }))
-        setSavedContent(source)
-        await refreshFiles(projectId)
-        if (scheduleCompile && autoCompile && !busy) {
+        if (projectIdRef.current === projectId && activePathRef.current === path) setSavedContent(source)
+        rememberIndexedSource(projectId, path, source)
+        if (projectIdRef.current === projectId && scheduleCompile && autoCompile && !busy) {
           if (autoCompileTimer.current) clearTimeout(autoCompileTimer.current)
           autoCompileTimer.current = setTimeout(() => { void startCompile(projectId) }, 1200)
         }
@@ -470,6 +505,7 @@ function App({ onExit }: { onExit: () => void }) {
       setActivePath(file)
       setContent(data.content)
       setSavedContent(data.content)
+      rememberIndexedSource(id, file, data.content)
       return data.content
     } catch (error) { showError(error) }
   }
@@ -487,14 +523,15 @@ function App({ onExit }: { onExit: () => void }) {
       await refreshProjects()
       const currentPath = activePathRef.current
       if (paths.includes(currentPath)) {
-        if (contentRef.current !== savedContentRef.current) showError(new Error(t("Agent 修改已应用，但编辑器中有未保存内容；请保存或重新打开文件核对。")))
+        const editorSource = () => editorRef.current?.getModel()?.getValue() ?? contentRef.current
+        const originalContent = editorSource()
+        if (originalContent !== savedContentRef.current) showError(new Error(t("Agent 修改已应用，但编辑器中有未保存内容；请保存或重新打开文件核对。")))
         else {
           const nextPath = updatedFiles.some(item => item.type === 'file' && item.path === currentPath)
             ? currentPath : updatedFiles.find(item => item.type === 'file' && item.path === project.mainFile)?.path || updatedFiles.find(item => item.type === 'file' && /\.(tex|bib|txt|md|sty|cls)$/i.test(item.path))?.path
           if (nextPath) {
-            const originalContent = contentRef.current
             const data = await api<{ content: string }>(`/api/projects/${projectId}/file?path=${encodeURIComponent(nextPath)}`)
-            if (projectIdRef.current === projectId && activePathRef.current === currentPath && contentRef.current === originalContent) {
+            if (projectIdRef.current === projectId && activePathRef.current === currentPath && editorSource() === originalContent) {
               visualSelectionRef.current = null
               setActivePath(nextPath)
               setContent(data.content)
@@ -718,19 +755,43 @@ function App({ onExit }: { onExit: () => void }) {
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.KeyJ, () => commandRef.current('sync:forward'))
   }
 
-  function editVisualSpan(span: SourceSpan, expected: string, replacement: string) {
+  function clearVisualRender() {
+    window.clearTimeout(visualRenderTimer.current)
+    visualRenderTimer.current = undefined
+  }
+
+  function publishVisualEdits() {
+    clearVisualRender()
+    const model = editorRef.current?.getModel()
+    if (model) setContent(model.getValue())
+  }
+
+  function editorContentChanged(value?: string) {
+    if (visualTyping.current) return
+    clearVisualRender()
+    setContent(value ?? '')
+  }
+
+  function editVisualSpan(span: SourceSpan, expected: string, replacement: string, typing = false) {
     const editor = editorRef.current
     const model = editor?.getModel()
     if (!editor || !model) return
-    const source = model.getValue()
     try {
-      const next = replaceSourceSpan(source, span, expected, replacement)
-      if (next === source) return
+      if (span.start < 0 || span.end < span.start || span.end > model.getValueLength()) throw new Error('源码位置已变化，请重新选择片段')
+      const start = model.getPositionAt(span.start), end = model.getPositionAt(span.end)
+      const range = { startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column }
+      if (model.getValueInRange(range) !== expected) throw new Error('源码位置已变化，请重新选择片段')
+      if (replacement === expected) return
+      visualTyping.current = typing
       editor.pushUndoStop()
-      editor.executeEdits('visual', [{ range: { startLineNumber: model.getPositionAt(span.start).lineNumber, startColumn: model.getPositionAt(span.start).column, endLineNumber: model.getPositionAt(span.end).lineNumber, endColumn: model.getPositionAt(span.end).column }, text: replacement, forceMoveMarkers: true }])
+      editor.executeEdits('visual', [{ range, text: replacement, forceMoveMarkers: true }])
       editor.pushUndoStop()
-      setContent(model.getValue())
+      if (typing) {
+        clearVisualRender()
+        visualRenderTimer.current = window.setTimeout(() => flushSync(publishVisualEdits), 140)
+      } else publishVisualEdits()
     } catch (error) { showError(error) }
+    finally { visualTyping.current = false }
   }
 
   function replaceInEditor(range: Monaco.IRange, text: string, selectionStart = text.length, selectionEnd = selectionStart, extra?: { offset: number; text: string }) {
@@ -813,10 +874,38 @@ function App({ onExit }: { onExit: () => void }) {
   async function loadInsertIndex() {
     if (!project) return
     const serial = ++insertIndexSerial.current
+    const projectId = project.id
+    const revision = indexWrites.current.projectId === projectId ? indexWrites.current.revision : 0
     const sources = files.filter(file => file.type === 'file' && /\.(tex|bib)$/i.test(file.path)).slice(0, 100)
-    const results = await Promise.allSettled(sources.map(async file => ({ file: file.path, source: file.path === activePath ? content : (await api<{ content: string }>(`/api/projects/${project.id}/file?path=${encodeURIComponent(file.path)}`)).content })))
-    if (serial !== insertIndexSerial.current) return
-    setInsertSources({ projectId: project.id, files: results.filter((result): result is PromiseFulfilledResult<IndexedSource> => result.status === 'fulfilled').map(result => result.value) })
+    const results = await Promise.allSettled(sources.map(async file => ({ file: file.path, source: (await api<{ content: string }>(`/api/projects/${projectId}/file?path=${encodeURIComponent(file.path)}`)).content })))
+    if (serial !== insertIndexSerial.current || projectIdRef.current !== projectId) return
+    startTransition(() => setInsertSources(previous => {
+      if (projectIdRef.current !== projectId) return previous
+      const old = new Map(previous.projectId === projectId ? previous.files.map(item => [item.file, item]) : [])
+      const local = indexWrites.current
+      return { projectId, files: sources.flatMap((file, index) => {
+        const result = results[index]
+        const write = local.projectId === projectId ? local.files.get(file.path) : undefined
+        const item = write && write.revision > revision ? write.item : result.status === 'fulfilled' ? result.value : old.get(file.path)
+        const prior = old.get(file.path)
+        return item ? [prior?.source === item.source ? prior : item] : []
+      }) }
+    }))
+  }
+
+  function rememberIndexedSource(projectId: string, file: string, source: string) {
+    if (projectIdRef.current !== projectId || !/\.(tex|bib)$/i.test(file)) return
+    if (indexWrites.current.projectId !== projectId) indexWrites.current = { projectId, revision: 0, files: new Map() }
+    const writes = indexWrites.current
+    const item = { file, source }
+    writes.files.set(file, { revision: ++writes.revision, item })
+    startTransition(() => setInsertSources(previous => {
+      if (projectIdRef.current !== projectId) return previous
+      const current = previous.projectId === projectId ? previous.files : []
+      if (current.some(entry => entry.file === file && entry.source === source)) return previous
+      const found = current.some(entry => entry.file === file)
+      return { projectId, files: found ? current.map(entry => entry.file === file ? item : entry) : [...current, item] }
+    }))
   }
 
   function openInsertDialog(kind: InsertKind, source?: ImageSource, symbolGroup?: number, tableMode?: 'size' | 'text' | 'image') {
@@ -824,7 +913,6 @@ function App({ onExit }: { onExit: () => void }) {
     pendingSelection.current = { path: activePath, selection: range }
     setSelectedText(text)
     setInsertDialog({ kind, source, symbolGroup, tableMode })
-    if (kind === 'reference' || kind === 'citation') void loadInsertIndex().catch(showError)
   }
 
   async function insertFromDialog(text: string, requiredPackage?: 'graphicx' | 'hyperref' | 'amsmath') {
@@ -1342,13 +1430,33 @@ function App({ onExit }: { onExit: () => void }) {
 
   commandRef.current = handleCommand
 
+  const editorOptions = React.useMemo<Monaco.editor.IStandaloneEditorConstructionOptions>(() => ({
+    fontSize: Math.round(editorFontSize * appearance.size / 14), lineHeight: Math.round(24 * appearance.size / 14),
+    minimap: { enabled: false }, wordWrap: editorWrap, automaticLayout: true, scrollBeyondLastLine: false,
+    padding: { top: 18 }, fontFamily: fontFamilies[appearance.font], renderLineHighlight: 'line', lineNumbersMinChars: 3,
+  }), [editorFontSize, appearance.size, appearance.font, editorWrap])
+  const visualActions = {
+    assetPath: React.useCallback(resolveVisualAsset, [activePath, files]),
+    onToggleDraft: useCurrentCallback(toggleDraftCard),
+    onCompileCard: useCurrentCallback(compileVisualCard),
+    onReviewCard: useCurrentCallback(reviewVisualCard),
+    onEdit: useCurrentCallback(editVisualSpan),
+    onUndo: React.useCallback(() => { editorRef.current?.trigger('visual', 'undo', null) }, []),
+    onRedo: React.useCallback(() => { editorRef.current?.trigger('visual', 'redo', null) }, []),
+    onShortcut: useCurrentCallback((command: 'save' | 'bold' | 'italic') => { if (command === 'save') void saveCurrent(); else handleVisualToolbarCommand(command) }),
+    onFocus: React.useCallback(() => { editorRef.current?.pushUndoStop() }, []),
+    onBlur: React.useCallback(() => { editorRef.current?.pushUndoStop() }, []),
+    onSelection: React.useCallback((span: SourceSpan) => { visualSelectionRef.current = span }, []),
+    onViewport: useCurrentCallback(updateVisualViewport),
+    onNavigateReference: useCurrentCallback((kind: 'reference' | 'citation', key: string) => { void navigateVisualReference(kind, key) }),
+  }
   const focusToggle = <FocusToggle active={focusMode} onToggle={toggleFocusMode} />
 
   return <div className={`app-shell ${focusMode ? 'focus-mode' : ''} ${editorMode === 'visual' ? 'visual-workspace' : ''}`}>
     <header className="topbar"><button className="brand" onClick={() => { if (project) void goHome(); else onExit() }}><span className="brand-mark"><img src="/icon.png" alt="" /></span><span className="brand-name">TeXloom</span></button>{project && <WorkspaceMenuBar onCommand={handleCommand} />}<div className="topbar-right">{!project && <LanguageToggle />}<div className="workspace-location" ref={workspaceBadgeRef}><button className="local-badge" type="button" aria-expanded={workspaceOpen} onClick={() => { setWorkspaceOpen(value => !value); void refreshWorkspace(project?.id).catch(showError) }}><span className="local-dot" />{t("本地工作空间")}<ChevronDown size={14} /></button>{workspaceOpen && <div className="workspace-location-menu"><h3>{t("项目存储位置")}</h3>{project && <><label>{t("当前项目文件夹")}</label><code>{workspaceInfo?.projectPath || t("读取中…")}</code></>}<label>{project ? t("当前项目所在根目录") : t("当前项目根目录")}</label><code>{project ? workspaceInfo?.projectRoot || t("读取中…") : workspaceInfo?.root || t("读取中…")}</code>{project && workspaceInfo?.projectRoot !== workspaceInfo?.root && <><label>{t("新项目根目录")}</label><code>{workspaceInfo?.root}</code></>}<p>{t("更换根目录后，新项目保存在新位置；已有项目仍在原位置。")}</p><button type="button" onClick={() => { setWorkspaceOpen(false); setRootDialog('change') }}><FolderOpen size={15} />{t("修改根目录")}</button></div>}</div><a className="top-help" href="https://tectonic-typesetting.github.io/book/latest/" target="_blank" rel="noreferrer"><CircleHelp size={17} />{t("帮助文档")}</a></div></header>
     {project ? <div className="workspace">
-      {showSidebar && <><div className="sidebar-shell" style={{ width: activePanel ? sidebarWidth : 48 }}><WorkspaceSidebar project={project} files={files} activePath={activePath} activePanel={activePanel} outline={outline} activeOutlineLine={visualLine} searchHits={searchHits} searchBusy={searchBusy} searchError={searchError} reviewThreads={reviewThreads} snapshots={snapshots} gitState={gitState} gitFeedback={gitFeedback} aiSettings={aiSettings} aiOutput={aiOutput} aiBusy={aiBusy} aiError={aiError} editorFontSize={editorFontSize} editorWrap={editorWrap} autoCompile={autoCompile} appearance={appearance} highlightColor={highlightColor} onHighlightColor={changeHighlightColor} onPanelChange={setActivePanel} onCommand={handleCommand} onOpenFile={file => void openFile(project.id, file)} onDeleteFile={file => void deleteFile(file)} onNavigate={(file, line, column) => void navigateTo(file, line, column)} onSearch={options => void searchProject(options)} onReplaceAll={(replacement, options) => void replaceAllInProject(replacement, options)} onAddReview={openReview} onReviewAction={(id, action, body) => void reviewAction(id, action, body)} onCreateSnapshot={note => void createProjectSnapshot(note)} onRestoreSnapshot={id => void restoreProjectSnapshot(id)} onDeleteSnapshot={item => void deleteProjectSnapshot(item)} onGitAction={gitAction} onGitBranchChange={changeGitBranch} onReviewReload={reloadReview} onAiRequest={(mode, prompt) => void requestAi(mode, prompt)} onAiApply={() => setAiDiffOpen(true)} onAiCancel={() => aiController.current?.abort()} onSaveAiSettings={settings => void saveAiSettings(settings)} onEditorPreferences={changeEditorPreferences} onAutoCompile={changeAutoCompile} onAppearanceChange={changeAppearance} onPackageEnsureSaved={() => saveCurrent(false)} onPackageSelectedText={() => { const editor = editorRef.current; const selection = editor?.getSelection(); return editor && selection ? editor.getModel()?.getValueInRange(selection) ?? '' : '' }} onPackageApplied={(file, source) => { if (file === activePath) { setContent(source); setSavedContent(source) } void refreshProjects() }} onAgentGetSelection={agentSourceSelection} onAgentBeforeRun={agentBeforeRun} onAgentApplied={agentApplied} /></div>{activePanel && <div className="sidebar-width-resizer" role="separator" aria-label={t("调整侧栏宽度")} aria-orientation="vertical" tabIndex={0} onPointerDown={event => { dragStart.current = { x: event.clientX, y: event.clientY, size: sidebarWidth }; event.currentTarget.setPointerCapture(event.pointerId) }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) updateSidebarWidth(event.clientX) }} onPointerUp={event => { dragStart.current = null; event.currentTarget.releasePointerCapture(event.pointerId) }} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { const value = Math.max(230, Math.min(500, sidebarWidth + (event.key === 'ArrowLeft' ? -12 : 12))); setSidebarWidth(value); localStorage.setItem('texloom:sidebar-width', String(value)) } }} />}</>}
-      <main className="work-main"><div className="workspace-toolbar"><div className="crumbs">{!showSidebar && <button className="icon-button" onClick={() => setShowSidebar(true)} title={t("展开侧边栏")}><PanelLeftOpen size={18} /></button>}<span>{project.name}</span><ChevronRight size={15} /><strong>{activePath || project.mainFile}</strong></div><div className="workspace-actions"><LayoutPicker layout={layout} onChoose={chooseLayout} onOpenTab={openPdfTab} /><span className="save-state">{saving ? <><LoaderCircle size={14} className="spin" />{t("保存中")}</> : dirty ? <><span className="unsaved-dot" />{t("未保存")}</> : <><Save size={14} />{t("已保存")}</>}</span><button className="soft-button" onClick={() => void saveCurrent()}><Save size={15} />{t("保存")}</button><button className={`auto-button ${autoCompile ? 'on' : ''}`} onClick={() => changeAutoCompile(!autoCompile)} title={t("自动编译：{0}", autoCompile ? t("开启") : t("关闭"))} aria-label={t("自动编译：{0}", autoCompile ? t("开启") : t("关闭"))}><RefreshCw size={16} /></button><button className="soft-button" onClick={() => void compileDraft()} disabled={busy || !tectonicReady} title={t("未勾选的图表在草稿 PDF 中显示占位框")}>{t("草稿编译")}</button><button className="primary-button" onClick={() => void compile()} disabled={busy || !tectonicReady}>{busy ? <LoaderCircle size={16} className="spin" /> : <Play size={16} fill="currentColor" />}{busy ? t("编译中") : t("编译 PDF")}</button></div></div><div ref={splitRef} className={`editor-preview layout-${layout}`} style={{ '--editor-percent': `${splitPercent}%` } as React.CSSProperties}><section className="editor-pane"><div className="pane-title"><div className="pane-title-label"><Code2 size={17} /><strong>{t("源文件")}</strong><span className="pane-subtitle">{activePath}</span></div><div className="editor-mode-switch" role="tablist" aria-label={t("编辑模式")}><button type="button" role="tab" aria-selected={editorMode === 'code'} className={editorMode === 'code' ? 'active' : ''} onClick={() => changeMode('code')}>Code</button><button type="button" role="tab" aria-selected={editorMode === 'visual'} className={editorMode === 'visual' ? 'active' : ''} disabled={!activePath.endsWith('.tex')} onClick={() => changeMode('visual')}>Visual</button></div>{focusToggle}</div><EditorToolbar onCommand={handleVisualToolbarCommand} /><div className="editor-wrap" style={{ display: editorMode === 'visual' && activePath.endsWith('.tex') ? 'none' : undefined }}><Editor path={activePath} language={activePath.endsWith('.tex') ? latexLanguageId : 'plaintext'} value={content} onChange={value => setContent(value ?? '')} beforeMount={beforeEditorMount} onMount={onEditorMount} theme={latexThemeName(appearance.theme)} options={{ fontSize: Math.round(editorFontSize * appearance.size / 14), lineHeight: Math.round(24 * appearance.size / 14), minimap: { enabled: false }, wordWrap: editorWrap, automaticLayout: true, scrollBeyondLastLine: false, padding: { top: 18 }, fontFamily: fontFamilies[appearance.font], renderLineHighlight: 'line', lineNumbersMinChars: 3 }} /></div>{editorMode === 'visual' && activePath.endsWith('.tex') && <VisualEditor source={content} completionContext={completionContext.current} projectId={project.id} file={activePath} draftCards={draftCards} onToggleDraft={toggleDraftCard} assetPath={resolveVisualAsset} onCompileCard={compileVisualCard} onReviewCard={reviewVisualCard} onEdit={editVisualSpan} onUndo={() => editorRef.current?.trigger('visual', 'undo', null)} onRedo={() => editorRef.current?.trigger('visual', 'redo', null)} onShortcut={command => { if (command === 'save') void saveCurrent(); else handleVisualToolbarCommand(command) }} onFocus={() => editorRef.current?.pushUndoStop()} onBlur={() => editorRef.current?.pushUndoStop()} onSelection={span => { visualSelectionRef.current = span }} onViewport={updateVisualViewport} onNavigateReference={(kind, key) => void navigateVisualReference(kind, key)} target={visualTarget} />}</section><div className="pane-resizer" role="separator" aria-label={t("调整编辑器与 PDF 宽度")} aria-orientation="vertical" aria-valuemin={20} aria-valuemax={80} aria-valuenow={splitPercent} tabIndex={layout === 'split' ? 0 : -1} onPointerDown={resizeSplit} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) updateSplit(event.clientX) }} onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) { persistSplit(updateSplit(event.clientX)); event.currentTarget.releasePointerCapture(event.pointerId) } }} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); const value = Math.max(20, Math.min(80, splitPercent + (event.key === 'ArrowLeft' ? -2 : 2))); setSplitPercent(value); persistSplit(value) } }} onDoubleClick={() => { setSplitPercent(50); persistSplit(50) }} /><PdfPreview projectId={project.id} version={pdfVersion} mode={pdfMode} target={pdfTarget} onReverse={syncPdfToSource} focusToggle={layout === 'pdf' ? focusToggle : undefined} /></div><div className={`log-panel ${showLogs ? 'open' : ''}`}><button className="log-heading" onClick={() => setShowLogs(!showLogs)}><div><span className={`compile-indicator ${job?.status || ''}`} />{t("编译日志")}{job && <span className="log-status">{job.status === 'running' ? t("正在编译") : job.status === 'success' ? t("编译成功") : t("编译失败")}</span>}</div><ChevronDown size={16} className={showLogs ? 'flip' : ''} /></button>{showLogs && <pre>{job?.log || (busy ? t("正在启动 Tectonic…") : t("暂无编译记录"))}</pre>}</div></main>
+      {showSidebar && <><div className="sidebar-shell" style={{ width: activePanel ? sidebarWidth : 48 }}><WorkspaceSidebar project={project} files={files} activePath={activePath} activePanel={activePanel} outline={outline} activeOutlineLine={visualLine} searchHits={searchHits} searchBusy={searchBusy} searchError={searchError} reviewThreads={reviewThreads} snapshots={snapshots} gitState={gitState} gitFeedback={gitFeedback} aiSettings={aiSettings} aiOutput={aiOutput} aiBusy={aiBusy} aiError={aiError} editorFontSize={editorFontSize} editorWrap={editorWrap} autoCompile={autoCompile} appearance={appearance} highlightColor={highlightColor} onHighlightColor={changeHighlightColor} onPanelChange={setActivePanel} onCommand={handleCommand} onOpenFile={file => void openFile(project.id, file)} onDeleteFile={file => void deleteFile(file)} onNavigate={(file, line, column) => void navigateTo(file, line, column)} onSearch={options => void searchProject(options)} onReplaceAll={(replacement, options) => void replaceAllInProject(replacement, options)} onAddReview={openReview} onReviewAction={(id, action, body) => void reviewAction(id, action, body)} onCreateSnapshot={note => void createProjectSnapshot(note)} onRestoreSnapshot={id => void restoreProjectSnapshot(id)} onDeleteSnapshot={item => void deleteProjectSnapshot(item)} onGitAction={gitAction} onGitBranchChange={changeGitBranch} onReviewReload={reloadReview} onAiRequest={(mode, prompt) => void requestAi(mode, prompt)} onAiApply={() => setAiDiffOpen(true)} onAiCancel={() => aiController.current?.abort()} onSaveAiSettings={settings => void saveAiSettings(settings)} onEditorPreferences={changeEditorPreferences} onAutoCompile={changeAutoCompile} onAppearanceChange={changeAppearance} onPackageEnsureSaved={() => saveCurrent(false)} onPackageSelectedText={() => { const editor = editorRef.current; const selection = editor?.getSelection(); return editor && selection ? editor.getModel()?.getValueInRange(selection) ?? '' : '' }} onPackageApplied={(file, source) => { rememberIndexedSource(project.id, file, source); if (file === activePath) { setContent(source); setSavedContent(source) } void refreshProjects() }} onAgentGetSelection={agentSourceSelection} onAgentBeforeRun={agentBeforeRun} onAgentApplied={agentApplied} /></div>{activePanel && <div className="sidebar-width-resizer" role="separator" aria-label={t("调整侧栏宽度")} aria-orientation="vertical" tabIndex={0} onPointerDown={event => { dragStart.current = { x: event.clientX, y: event.clientY, size: sidebarWidth }; event.currentTarget.setPointerCapture(event.pointerId) }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) updateSidebarWidth(event.clientX) }} onPointerUp={event => { dragStart.current = null; event.currentTarget.releasePointerCapture(event.pointerId) }} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { const value = Math.max(230, Math.min(500, sidebarWidth + (event.key === 'ArrowLeft' ? -12 : 12))); setSidebarWidth(value); localStorage.setItem('texloom:sidebar-width', String(value)) } }} />}</>}
+      <main className="work-main"><div className="workspace-toolbar"><div className="crumbs">{!showSidebar && <button className="icon-button" onClick={() => setShowSidebar(true)} title={t("展开侧边栏")}><PanelLeftOpen size={18} /></button>}<span>{project.name}</span><ChevronRight size={15} /><strong>{activePath || project.mainFile}</strong></div><div className="workspace-actions"><LayoutPicker layout={layout} onChoose={chooseLayout} onOpenTab={openPdfTab} /><span className="save-state">{saving ? <><LoaderCircle size={14} className="spin" />{t("保存中")}</> : dirty ? <><span className="unsaved-dot" />{t("未保存")}</> : <><Save size={14} />{t("已保存")}</>}</span><button className="soft-button" onClick={() => void saveCurrent()}><Save size={15} />{t("保存")}</button><button className={`auto-button ${autoCompile ? 'on' : ''}`} onClick={() => changeAutoCompile(!autoCompile)} title={t("自动编译：{0}", autoCompile ? t("开启") : t("关闭"))} aria-label={t("自动编译：{0}", autoCompile ? t("开启") : t("关闭"))}><RefreshCw size={16} /></button><button className="soft-button" onClick={() => void compileDraft()} disabled={busy || !tectonicReady} title={t("未勾选的图表在草稿 PDF 中显示占位框")}>{t("草稿编译")}</button><button className="primary-button" onClick={() => void compile()} disabled={busy || !tectonicReady}>{busy ? <LoaderCircle size={16} className="spin" /> : <Play size={16} fill="currentColor" />}{busy ? t("编译中") : t("编译 PDF")}</button></div></div><div ref={splitRef} className={`editor-preview layout-${layout}`} style={{ '--editor-percent': `${splitPercent}%` } as React.CSSProperties}><section className="editor-pane"><div className="pane-title"><div className="pane-title-label"><Code2 size={17} /><strong>{t("源文件")}</strong><span className="pane-subtitle">{activePath}</span></div><div className="editor-mode-switch" role="tablist" aria-label={t("编辑模式")}><button type="button" role="tab" aria-selected={editorMode === 'code'} className={editorMode === 'code' ? 'active' : ''} onClick={() => changeMode('code')}>Code</button><button type="button" role="tab" aria-selected={editorMode === 'visual'} className={editorMode === 'visual' ? 'active' : ''} disabled={!activePath.endsWith('.tex')} onClick={() => changeMode('visual')}>Visual</button></div>{focusToggle}</div><EditorToolbar onCommand={handleVisualToolbarCommand} /><div className="editor-wrap" style={{ display: editorMode === 'visual' && activePath.endsWith('.tex') ? 'none' : undefined }}><Editor path={activePath} language={activePath.endsWith('.tex') ? latexLanguageId : 'plaintext'} value={content} onChange={editorContentChanged} beforeMount={beforeEditorMount} onMount={onEditorMount} theme={latexThemeName(appearance.theme)} options={editorOptions} /></div>{editorMode === 'visual' && activePath.endsWith('.tex') && <VisualEditor source={content} completionContext={completionContext.current} projectId={project.id} file={activePath} draftCards={draftCards} {...visualActions} target={visualTarget} />}</section><div className="pane-resizer" role="separator" aria-label={t("调整编辑器与 PDF 宽度")} aria-orientation="vertical" aria-valuemin={20} aria-valuemax={80} aria-valuenow={splitPercent} tabIndex={layout === 'split' ? 0 : -1} onPointerDown={resizeSplit} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) updateSplit(event.clientX) }} onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) { persistSplit(updateSplit(event.clientX)); event.currentTarget.releasePointerCapture(event.pointerId) } }} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); const value = Math.max(20, Math.min(80, splitPercent + (event.key === 'ArrowLeft' ? -2 : 2))); setSplitPercent(value); persistSplit(value) } }} onDoubleClick={() => { setSplitPercent(50); persistSplit(50) }} /><PdfPreview projectId={project.id} version={pdfVersion} mode={pdfMode} target={pdfTarget} onReverse={syncPdfToSource} focusToggle={layout === 'pdf' ? focusToggle : undefined} /></div><div className={`log-panel ${showLogs ? 'open' : ''}`}><button className="log-heading" onClick={() => setShowLogs(!showLogs)}><div><span className={`compile-indicator ${job?.status || ''}`} />{t("编译日志")}{job && <span className="log-status">{job.status === 'running' ? t("正在编译") : job.status === 'success' ? t("编译成功") : t("编译失败")}</span>}</div><ChevronDown size={16} className={showLogs ? 'flip' : ''} /></button>{showLogs && <pre>{job?.log || (busy ? t("正在启动 Tectonic…") : t("暂无编译记录"))}</pre>}</div></main>
     </div> : <Dashboard theme={appearance.theme} projects={projects} onOpen={item => void openProject(item)} onRefresh={refreshProjects} onCreate={() => void beginNewProject()} onImportZip={() => importRef.current?.click()} onClone={() => { setModal('clone'); setModalValue('') }} />}
 
     <input ref={uploadRef} type="file" hidden onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }} /><input ref={importRef} type="file" accept=".zip" hidden onChange={event => { const file = event.target.files?.[0]; if (file) void importZip(file); event.target.value = '' }} />

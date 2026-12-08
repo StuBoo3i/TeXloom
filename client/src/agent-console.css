@@ -27,3 +27,5 @@
 .agent-permission button{padding:4px 9px;border:1px solid var(--theme-border);border-radius:5px;background:var(--theme-surface);color:var(--theme-text);font:inherit}
 .agent-permission button.allow{border-color:var(--theme-accent);color:var(--theme-accent-strong)}
 .agent-permission button:disabled{opacity:.55}
+.agent-older{display:block;margin:0 auto 12px;padding:4px 9px;border:1px solid var(--theme-border);border-radius:5px;background:var(--theme-surface);color:var(--theme-text);font:inherit}
+.agent-activity .agent-stream-text{font:inherit;color:var(--theme-text);line-height:1.65}

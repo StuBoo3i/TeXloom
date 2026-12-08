@@ -1,13 +1,60 @@
-import { t } from './i18n'
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { t, useLanguage } from './i18n'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FileText, Play, RefreshCw, Settings2, TerminalSquare, X } from 'lucide-react'
-import { agentApi, agentProfilesUrl, preferredAgentProfile, providerLabels, usesNativeDraft, type AgentPermission, type AgentProfile, type AgentSession } from './agent-types'
+import { agentApi, agentProfilesUrl, preferredAgentProfile, providerLabels, usesNativeDraft, type AgentMessage, type AgentPermission, type AgentProfile, type AgentSession } from './agent-types'
 import { AgentReviewDialog } from './agent-review-dialog'
 import './agent-console.css'
 
 const AgentMarkdown = lazy(() => import('./agent-markdown').then(module => ({ default: module.AgentMarkdown })))
-const renderedReply = (text: string) => <Suspense fallback={<pre>{text}</pre>}><AgentMarkdown text={text} /></Suspense>
+const Reply = memo(function Reply({ text }: { text: string }) {
+  return <Suspense fallback={<pre>{text}</pre>}><AgentMarkdown text={text} /></Suspense>
+})
 const promptDrafts = new Map<string, string>()
+
+const MessageRow = memo(function MessageRow({ role, text, author, account, model, status }: Pick<AgentMessage, 'role' | 'text' | 'model' | 'status'> & { author: string; account: string }) {
+  useLanguage()
+  return <div className={`agent-message ${role}`}><strong>{author} <small>{account}{model ? ' · ' + model : ''}{status === 'partial' ? t("· 未完成的回复") : ''}</small></strong>{role === 'assistant' ? <Reply text={text} /> : <pre>{text}</pre>}</div>
+})
+
+const AgentHistory = memo(function AgentHistory({ messages, profiles }: { messages: AgentMessage[]; profiles: AgentProfile[] }) {
+  useLanguage()
+  const [shown, setShown] = useState(20)
+  const older = messages.length > shown
+  return <>
+    {older && <button type="button" className="agent-older" onClick={() => setShown(count => count + 20)}>{t("显示更早消息")}</button>}
+    {messages.slice(-shown).map(message => <MessageRow key={message.id} role={message.role} text={message.text} model={message.model} status={message.status}
+      author={message.role === 'user' ? t("你") : message.role === 'system' ? t("项目操作") : providerLabels[message.provider]}
+      account={t(profiles.find(profile => profile.id === message.profileId)?.label || message.profileId)} />)}
+  </>
+})
+
+function AgentComposer({ projectId, ready, busy, onRun, onStop }: { projectId: string; ready: boolean; busy: boolean; onRun: (prompt: string, clear: () => void, restore: () => void) => Promise<void>; onStop: () => void }) {
+  const [prompt, setPrompt] = useState(() => promptDrafts.get(projectId) || '')
+  const promptRef = useRef(prompt)
+  function update(value: string) {
+    promptRef.current = value
+    if (value) promptDrafts.set(projectId, value)
+    else promptDrafts.delete(projectId)
+    setPrompt(value)
+  }
+  return <form onSubmit={event => {
+    event.preventDefault()
+    const submitted = promptRef.current
+    void onRun(submitted, () => { if (promptRef.current === submitted) update('') }, () => { if (!promptRef.current) update(submitted) })
+  }}><textarea value={prompt} onChange={event => update(event.target.value)} placeholder={t("询问当前项目，或描述希望修改的 LaTeX 文件…")} rows={3}/><button className="primary" type={busy ? 'button' : 'submit'} onClick={busy ? onStop : undefined} disabled={!busy && (!ready || !prompt.trim())}>{busy ? <X size={14}/> : <Play size={14}/>}{busy ? t("停止") : t("发送")}</button></form>
+}
+
+function AgentElapsed({ startedAt }: { startedAt: number | null }) {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    if (startedAt === null) return
+    const update = () => setSeconds(Math.floor((Date.now() - startedAt) / 1000))
+    update()
+    const timer = window.setInterval(update, 250)
+    return () => window.clearInterval(timer)
+  }, [startedAt])
+  return <>{seconds}{" " + t("秒")}</>
+}
 
 export type AgentSourceSelection = { path: string; start: number; end: number }
 type Props = { visible: boolean; projectId: string; files: { path: string; type: 'file' | 'directory' }[]; activePath: string; onGetSelection: () => AgentSourceSelection | null; onBeforeRun: () => Promise<boolean>; onApplied: (paths: string[]) => void; onSettings: () => void; onClose: () => void }
@@ -17,7 +64,6 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   const [profileId, setProfileId] = useState(() => preferredAgentProfile(projectId))
   const [session, setSession] = useState<AgentSession | null>(null)
-  const [prompt, setPrompt] = useState(() => promptDrafts.get(projectId) || '')
   const [mode, setMode] = useState<'review' | 'edit'>('review')
   const [selected, setSelected] = useState<string[]>([])
   const [selectionPreview, setSelectionPreview] = useState<AgentSourceSelection | null>(null)
@@ -29,7 +75,6 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
   const [permissions, setPermissions] = useState<AgentPermission[]>([])
   const [deciding, setDeciding] = useState<string[]>([])
   const [startedAt, setStartedAt] = useState<number | null>(null)
-  const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [hasReply, setHasReply] = useState(false)
   const [streamIssue, setStreamIssue] = useState('')
   const [runFailed, setRunFailed] = useState(false)
@@ -41,6 +86,7 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
   const transcript = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
   const controller = useRef<AbortController | null>(null)
+  const submitting = useRef(false)
   const sessionRequest = useRef(0)
   const profileRequest = useRef(0)
   const currentProjectId = useRef(projectId)
@@ -78,7 +124,6 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
   }
   useEffect(() => {
     setSelected([])
-    setPrompt(promptDrafts.get(projectId) || '')
     setProfileId(preferredAgentProfile(projectId))
     setSession(null); setError(''); setSessionError(''); setProfileError('')
     return () => controller.current?.abort()
@@ -103,16 +148,6 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
     observer.observe(viewport)
     return () => observer.disconnect()
   }, [visible, projectId])
-  useEffect(() => {
-    if (!busy || startedAt === null) return
-    const timer = window.setInterval(() => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000)), 250)
-    return () => window.clearInterval(timer)
-  }, [busy, startedAt])
-  function updatePrompt(value: string) {
-    if (value) promptDrafts.set(projectId, value)
-    else promptDrafts.delete(projectId)
-    setPrompt(value)
-  }
   function selectProfile(id: string) { setProfileId(id); localStorage.setItem(key(projectId), id) }
   async function login() {
     if (!profile) return
@@ -125,20 +160,35 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
     catch (err) { if (currentProjectId.current === projectId) setError(String(err)) }
     finally { setDeciding(old => old.filter(id => id !== requestId)) }
   }
-  async function run() {
-    if (!profile || !prompt.trim() || busy) return
-    const submittedPrompt = prompt
+  async function run(submittedPrompt: string, clearPrompt: () => void, restorePrompt: () => void) {
+    if (!profile || !ready || !submittedPrompt.trim() || busy || submitting.current) return
+    submitting.current = true
     const selection = useSelection ? onGetSelection() : null
-    if (!(await onBeforeRun()) || currentProjectId.current !== projectId) return
+    try {
+      if (!(await onBeforeRun()) || currentProjectId.current !== projectId) return
+    } finally { submitting.current = false }
     followLatest.current = true
     if (output.current) output.current.scrollTop = output.current.scrollHeight
-    updatePrompt('')
+    clearPrompt()
     setSelectionPreview(selection)
-    setBusy(true); setError(''); setStreamIssue(''); setRunFailed(false); setActivity([]); setStreamReply(''); setPermissions([]); setHasReply(false); setElapsedSeconds(0); setStartedAt(Date.now())
+    setBusy(true); setError(''); setStreamIssue(''); setRunFailed(false); setActivity([]); setStreamReply(''); setPermissions([]); setHasReply(false); setStartedAt(Date.now())
     const abort = new AbortController(); controller.current = abort
     let receivedComplete = false
+    let receivedSession = false
     let accepted = false
     let latestIssue = ''
+    let pendingText = ''
+    let flushTimer: number | undefined
+    function flushReply() {
+      window.clearTimeout(flushTimer)
+      flushTimer = undefined
+      const text = pendingText
+      pendingText = ''
+      if (!text || currentProjectId.current !== projectId || abort.signal.aborted) return
+      setHasReply(true)
+      setStreamIssue('')
+      setStreamReply(previous => previous + text)
+    }
     try {
       const response = await fetch(`/api/projects/${projectId}/agent/run`, { method: 'POST', headers: { 'X-TeXloom-Agent': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: profile.provider, profileId: profile.id, mode, prompt: submittedPrompt, files: selected, ...(selection ? { selection } : {}) }), signal: abort.signal })
       if (!response.ok) { const body = await response.json().catch(() => ({})) as { message?: string; error?: string }; throw new Error(body.message || body.error || t("运行失败（{0}）", response.status)) }
@@ -157,9 +207,8 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
             setActivity(old => [...old.slice(-24), { type: item.type as 'tool' | 'text', text: item.text! }])
           }
           if (item.type === 'delta' && item.text) {
-            setHasReply(true)
-            setStreamIssue('')
-            setStreamReply(old => old + item.text)
+            pendingText += item.text
+            flushTimer ??= window.setTimeout(flushReply, 80)
           }
           if (item.type === 'permission' && item.requestId && item.title && item.options) {
             const permission = { requestId: item.requestId, title: item.title, options: item.options }
@@ -169,8 +218,10 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
           if (item.type === 'error') { latestIssue = item.text || t("连接异常"); setStreamIssue(latestIssue) }
           if (item.type === 'failed') { latestIssue = item.text || t("运行失败"); setRunFailed(true); setError(latestIssue) }
           if (item.type === 'complete') {
+            flushReply()
             receivedComplete = true
             if (item.session) {
+              receivedSession = true
               ++sessionRequest.current
               setSession(item.session)
               setSessionError('')
@@ -187,7 +238,7 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
     } catch (err) {
       if (!accepted && !promptDrafts.has(projectId)) {
         promptDrafts.set(projectId, submittedPrompt)
-        if (currentProjectId.current === projectId) setPrompt(submittedPrompt)
+        if (currentProjectId.current === projectId) restorePrompt()
       }
       if (!receivedComplete) {
         const message = err instanceof TypeError
@@ -197,10 +248,11 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
       }
     }
     finally {
+      window.clearTimeout(flushTimer)
       controller.current = null
       setBusy(false); setStartedAt(null); setPermissions([])
       if (currentProjectId.current === projectId) {
-        void refreshSession()
+        if (!receivedSession) void refreshSession()
         if (profile.provider === 'antigravity') void refreshProfiles()
       }
     }
@@ -219,8 +271,8 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
     }}>
       <div className="agent-transcript-content" ref={transcript}>
         {!session?.messages.length && <p className="agent-empty">{t("自由提问；Agent 可自行查看工作副本中的项目文件。修改先进入草稿，审阅采纳后再写回项目。")}</p>}
-        {session?.messages.map(message => <div className={`agent-message ${message.role}`} key={message.id}><strong>{message.role === 'user' ? t("你") : message.role === 'system' ? t("项目操作") : providerLabels[message.provider]} <small>{t(profiles.find(item => item.id === message.profileId)?.label || message.profileId)}{message.model ? ' · ' + message.model : ''}{message.status === 'partial' ? t("· 未完成的回复") : ''}</small></strong>{message.role === 'assistant' ? renderedReply(message.text) : <pre>{message.text}</pre>}</div>)}
-        {busy && <div className="agent-activity" role="status" aria-live="polite"><strong>{permissions.length ? t("等待工具授权") : runFailed ? t("请求未完成") : streamIssue ? t("连接重试中") : hasReply ? t("回复中") : t("等待模型回复")} · {elapsedSeconds}{" " + t("秒")}</strong><small>{t(streamIssue) || (profile && providerLabels[profile.provider] + t("正在处理当前请求"))}</small>{activity.map((item, index) => item.type === 'tool' ? <pre key={index}>› {item.text}</pre> : <div key={index}>{renderedReply(item.text)}</div>)}{streamReply && renderedReply(streamReply)}</div>}
+        {session && <AgentHistory key={projectId} messages={session.messages} profiles={profiles} />}
+        {busy && <div className="agent-activity" role="status" aria-live="polite"><strong>{permissions.length ? t("等待工具授权") : runFailed ? t("请求未完成") : streamIssue ? t("连接重试中") : hasReply ? t("回复中") : t("等待模型回复")} · <AgentElapsed startedAt={startedAt} /></strong><small>{t(streamIssue) || (profile && providerLabels[profile.provider] + t("正在处理当前请求"))}</small>{activity.map((item, index) => item.type === 'tool' ? <pre key={index}>› {item.text}</pre> : <div key={index}>{<Reply text={item.text} />}</div>)}{streamReply && <pre className="agent-stream-text">{streamReply}</pre>}</div>}
         {!!session?.pending.length && <div className="agent-pending"><strong>{session.pending.length}{" " + t("个文件在草稿中")}</strong><p>{t("可以继续让当前或其他 Agent 完善。采纳前，原项目保持不变。")}</p><div className="agent-pending-paths">{session.pending.slice(0, 8).map(change => <span key={change.path}>{change.kind === 'created' ? t("新增") : change.kind === 'deleted' ? t("删除") : t("修改")} · {change.path}</span>)}{session.pending.length > 8 && <span>{t("还有 {0} 个文件", session.pending.length - 8)}</span>}</div><div className="agent-pending-actions"><button className="primary" onClick={() => setReviewOpen(true)}><FileText size={14}/>{t("查看差异并采纳")}</button></div></div>}
         {error && <p className="agent-error" role="alert">{t(error)}</p>}
         {(sessionError || profileError) && <p className="agent-error" role="status">{sessionError || profileError}</p>}
@@ -233,7 +285,7 @@ export function AgentConsole({ visible, projectId, files, activePath, onGetSelec
     </div>)}</div>}
     <div className="agent-input"><div className="agent-input-options">{usesNativeDraft(profile?.provider) ? <span className="agent-input-mode-label">{t("自由对话 · 独立草稿")}</span> : <select aria-label={t("运行模式")} value={mode} onChange={event => setMode(event.target.value as 'review' | 'edit')}><option value="review">{t("分析建议 · 不应用修改")}</option><option value="edit">{t("修改文件 · 先预览")}</option></select>}<button onClick={() => setShowFiles(!showFiles)}>{t("已选 {0} 个文件", selected.length)}</button><button onClick={() => setSelected(activePath ? [activePath] : [])}>{t("当前文件")}</button><button type="button" className={useSelection ? 'has-selection' : ''} title={t("点击后将当前编辑器选区附在下一条消息中")} onPointerEnter={() => setSelectionPreview(onGetSelection())} onFocus={() => setSelectionPreview(onGetSelection())} onClick={() => { const next = onGetSelection(); setSelectionPreview(next); setUseSelection(Boolean(next) && !useSelection) }}>{t("使用选区")}{useSelection && selectionPreview ? t(" · {0} 字", selectionPreview.end - selectionPreview.start) : ''}</button></div>
       {showFiles && <div className="agent-file-picker">{files.filter(item => item.type === 'file').slice(0, 500).map(file => <label key={file.path}><input type="checkbox" checked={selected.includes(file.path)} onChange={event => setSelected(old => event.target.checked ? [...old, file.path].slice(0, 20) : old.filter(path => path !== file.path))}/>{file.path}</label>)}</div>}
-      <form onSubmit={event => { event.preventDefault(); void run() }}><textarea value={prompt} onChange={event => updatePrompt(event.target.value)} placeholder={t("询问当前项目，或描述希望修改的 LaTeX 文件…")} rows={3}/><button className="primary" type={busy ? 'button' : 'submit'} onClick={busy ? () => controller.current?.abort() : undefined} disabled={!busy && (!ready || !prompt.trim())}>{busy ? <X size={14}/> : <Play size={14}/>}{busy ? t("停止") : t("发送")}</button></form>
+      <AgentComposer key={projectId} projectId={projectId} ready={ready} busy={busy} onRun={run} onStop={() => controller.current?.abort()} />
     </div>
     {reviewOpen && <AgentReviewDialog projectId={projectId} onClose={() => setReviewOpen(false)} onApplied={onApplied} onRefresh={refreshSession} onBeforeApply={onBeforeRun} />}
   </section>
