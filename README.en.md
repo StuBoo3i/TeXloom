@@ -5,9 +5,11 @@
   <p><strong>Visual writing · Local builds · Multi-provider AI</strong></p>
 </div>
 
-## TeXloom v1.0 is live · Ready-to-use Windows installer
+## TeXloom v1.01 · Antigravity CLI and Windows installer
 
-**[Download the Windows x64 installer](https://github.com/StuBoo3i/TeXloom/releases/download/v1.0.0/TeXloom-Setup-x64.exe)** · [Release notes and SHA-256 checksum](https://github.com/StuBoo3i/TeXloom/releases/tag/v1.0.0)
+**[Download the Windows x64 installer](https://github.com/StuBoo3i/TeXloom/releases/download/v1.01/TeXloom-Setup-x64.exe)** · [Release notes and SHA-256 checksum](https://github.com/StuBoo3i/TeXloom/releases/tag/v1.01)
+
+**Connect Antigravity CLI.** Install Google's `agy` separately and confirm that `agy acp --help` works. Select **Antigravity CLI** under **Settings → Agent CLI** and refresh its status. It can reuse a valid Antigravity sign-in for the same Windows user. Enter the absolute path to `agy.exe` if automatic detection fails. Each project keeps its native session, and edits go into a separate draft for you to review and apply. [Google setup guide](https://antigravity.google/docs/cli/tutorial/) · [ACP documentation](https://antigravity.google/docs/ide/extensions/acp/)
 
 Run the installer, then open TeXloom to write, preview, and compile PDFs in your browser. The installer includes Node.js, Tectonic, MinGit, and the resources for the Chinese LaTeX starter template. Install and sign in to your preferred Agent CLI separately if you want to use it.
 
@@ -134,11 +136,14 @@ Open **Agent CLI** in the sidebar for project-level tasks. The conversation is s
 | Agent | Account and model options |
 | --- | --- |
 | Codex CLI | System sign-in or a separate local profile. Set the model and reasoning effort. |
+| Antigravity CLI | Reuses the local Antigravity sign-in through Google's official `agy acp` interface. Select a model and reasoning level offered by the agent. |
 | Gemini CLI | System sign-in or a separate local profile. Set the model. |
 | Claude Code | Separate API key and local configuration. Set the model and supported reasoning effort. |
 | Doubao CLI | System sign-in. The CLI manages its model settings. |
 
 ![Agent CLI and Visual editor in the TeXloom workspace](docs/images/agent-cli-workspace.png)
+
+Install `agy` using [Google's setup guide](https://antigravity.google/docs/cli/tutorial/) and check **Settings → Agent CLI → Antigravity CLI**. TeXloom detects the default Windows installation or accepts an absolute executable path. The CLI itself reuses a valid Antigravity sign-in for the same OS user. Each project retains its native session and uses `accept-edits` to approve file creation and edits within the draft. Terminal commands follow the CLI's permission rules, and prompted tools can be allowed or denied once in the sidebar. You review and apply the draft in TeXloom. [Google execution modes](https://antigravity.google/docs/cli/modes)
 
 Agents work in a local draft copy under `data/agent-workspaces/`. When a run changes files, open **Review and apply changes** and accept the files or text hunks you want. For conflicting edits, inspect the baseline, current file, and agent draft, then choose the version to keep. Applying changes creates a snapshot and syncs the editor with the project. You can stop an active run at any time. Provider-specific output and diagnostic messages come from the installed tools.
 

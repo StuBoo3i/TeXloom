@@ -404,7 +404,12 @@ function MathPreview({ value, display }: { value: string; display: boolean }) {
   const element = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     if (!element.current) return
-    try { katex.render(value, element.current, { displayMode: display, throwOnError: false, trust: false, strict: 'ignore' }) }
+    try {
+      katex.render(value, element.current, {
+        displayMode: display, throwOnError: false, trust: false, strict: 'ignore',
+        macros: { '\\AlgoCall': '\\operatorname{#1}(#2)' },
+      })
+    }
     catch { element.current.textContent = value }
   }, [value, display])
   return <span ref={element} className={display ? 'visual-math-render display' : 'visual-math-render'} />
@@ -501,10 +506,10 @@ function SourceBlock({ block, onEdit }: { block: VisualBlock; onEdit: Edit }) {
   return <div className="visual-source-block" data-block-start={block.start} data-block-end={block.end}><button type="button" className="visual-source-summary" aria-expanded={open} onClick={() => setOpen(!open)}><Code2 size={15} /><span>{block.summary || t("源码块")}</span><small>{open ? t("收起") : t("展开源码")}</small></button>{open && <SourceEditor block={block} onEdit={onEdit} onClose={() => setOpen(false)} />}</div>
 }
 
-function AlgorithmBlock({ block, onEdit, children }: { block: VisualBlock; onEdit: Edit; children: ReactNode }) {
+function AlgorithmBlock({ block, onEdit, title, children }: { block: VisualBlock; onEdit: Edit; title?: ReactNode; children: ReactNode }) {
   const [sourceOpen, setSourceOpen] = useState(false)
   return <section className="visual-algorithm" data-block-start={block.start} data-block-end={block.end}>
-    <div className="visual-algorithm-head"><span>{t("算法思考")}</span><strong>{block.name}</strong><button type="button" onClick={() => setSourceOpen(value => !value)}><Code2 size={13} />{sourceOpen ? t("收起源码") : t("查看源码")}</button></div>
+    <div className="visual-algorithm-head"><span>{title ? t("算法") : t("算法思考")}</span><strong>{title ?? block.name}</strong><button type="button" aria-expanded={sourceOpen} onClick={() => setSourceOpen(value => !value)}><Code2 size={13} />{sourceOpen ? t("收起源码") : t("查看源码")}</button></div>
     <div className="visual-algorithm-body">{children}</div>
     {sourceOpen && <SourceEditor block={block} onEdit={onEdit} onClose={() => setSourceOpen(false)} />}
   </section>
@@ -845,7 +850,18 @@ export function VisualEditor({ source, completionContext, projectId, file, asset
   const renderBlock = (block: VisualBlock, index: number): ReactNode => {
     if (block.kind === 'blank' && block.content) return <div key={index} className="visual-blank-line" data-block-start={block.start} data-block-end={block.end}><Editable className="visual-blank-editable" span={block.content} raw={source.slice(block.content.start, block.content.end)} prose commitOnBlur onEdit={onEdit} onFocus={onFocus} onBlur={onBlur} onDeleteEmpty={() => onEdit(block, block.raw, '')} /></div>
     if (block.kind === 'source') return <SourceBlock key={`${index}-source`} block={block} onEdit={onEdit} />
-    if (block.kind === 'algorithm') return <AlgorithmBlock key={index} block={block} onEdit={onEdit}>{block.body?.map(renderBlock)}</AlgorithmBlock>
+    if (block.kind === 'algorithm') return <AlgorithmBlock key={index} block={block} onEdit={onEdit} title={renderInline(block.children)}>{block.body?.map(renderBlock)}</AlgorithmBlock>
+    if (block.kind === 'algorithm-line' && block.algorithmLine) {
+      const { role, number, depth, leading, trailing } = block.algorithmLine
+      return <div key={index} className={`visual-algorithm-line ${role}`} data-block-start={block.start} data-block-end={block.end}>
+        <span className="visual-algorithm-line-label">{role === 'input' ? t("输入") : role === 'output' ? t("输出") : number}</span>
+        <div className="visual-algorithm-line-content" style={{ paddingInlineStart: `min(${depth * 1.1}em, 24%)` }}>
+          {leading && <><strong>{leading}</strong>{block.children?.length ? ' ' : ''}</>}
+          {renderInline(block.children)}
+          {trailing && <> <strong>{trailing}</strong></>}
+        </div>
+      </div>
+    }
     if (block.kind === 'figure' || block.kind === 'table') return <MediaCard key={draftCardKey(file, block, source)} block={block} projectId={projectId} source={source} assetPath={assetPath} draftIncluded={draftCards.includes(draftCardKey(file, block, source))} onToggleDraft={onToggleDraft} onEdit={onEdit} onCompile={onCompileCard} onReview={onReviewCard} onFocus={onFocus} onBlur={onBlur} />
     if (block.kind === 'title') return <header key={index} className="visual-title" data-block-start={block.start} data-block-end={block.end}>{block.title ? <h1>{renderInline(block.children)}</h1> : <span>{t("标题")}</span>}{block.author && <div className="visual-title-author"><Editable span={block.author} raw={source.slice(block.author.start, block.author.end)} prose onEdit={onEdit} onFocus={onFocus} onBlur={onBlur} /></div>}{block.date && <div className="visual-title-date"><Editable span={block.date} raw={source.slice(block.date.start, block.date.end)} prose onEdit={onEdit} onFocus={onFocus} onBlur={onBlur} /></div>}</header>
     if (block.kind === 'abstract' || block.kind === 'theorem') return <section key={index} className={`visual-structured ${block.kind} visual-${block.name}`} data-block-start={block.start} data-block-end={block.end}><div className="visual-structured-title">{block.kind === 'abstract' ? t("摘要") : ({ proof: t("证明"), proposition: t("命题"), theorem: t("定理"), lemma: t("引理"), corollary: t("推论"), definition: t("定义"), remark: t("说明"), example: t("例") } as Record<string, string>)[block.name ?? ''] ?? block.name}{block.summary && <span>（{block.summary}）</span>}</div><div className="visual-structured-body">{block.body?.map(renderBlock)}</div></section>

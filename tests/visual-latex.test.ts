@@ -220,6 +220,74 @@ test('标题、摘要和命题证明以正文显示且保留源码范围', () =>
   assert.ok(blocks[4].body?.some(block => block.kind === 'paragraph'))
 })
 
+test('项目的 pseudocode 解析标题、输入输出和分支步骤，保留可编辑源码位置', () => {
+  const source = [
+    '\\begin{document}',
+    '\\begin{samepage}',
+    '\\begin{pseudocode}{穷举 \\textbf{Unit} 组合}\\label{alg:exhaustive}',
+    '\\AlgoInput{图 $G=(V,E)$，',
+    '误差容限 $\\tau$}',
+    '\\AlgoOutput{维度区间 $[L_G,B_G]$}',
+    '\\begin{algosteps}',
+    '\\AlgoLine{$L_G,B_G\\gets 1,1$}',
+    '\\AlgoFor{$k=1,\\dots,|V|$}',
+    '\\AlgoIf{$\\AlgoCall{IsConnected}{G[K]}$}',
+    '\\AlgoLine{缩小搜索范围}',
+    '\\AlgoElseIf{$k>1$}',
+    '% \\end{pseudocode}',
+    '\\AlgoReturn{$\\mathsf{Conflict}$}',
+    '\\AlgoElse',
+    '\\AlgoLoop',
+    '\\AlgoLine{停止 % the unmatched brace is commented out }',
+    '\\textbf{break}}',
+    '\\AlgoEnd{loop}',
+    '\\AlgoEnd{if}',
+    '\\AlgoEnd{for}',
+    '\\AlgoReturn{$[L_G,B_G]$}',
+    '\\end{algosteps}',
+    '\\end{pseudocode}',
+    '下面继续讨论算法。',
+    '\\end{samepage}',
+    '\\end{document}',
+  ].join('\r\n')
+  const doc = parseVisualLatex(source)
+  assert.equal(doc.source, source)
+  const block = doc.blocks.find(item => item.kind === 'algorithm')!
+  assert.equal(source.slice(block.start, block.end), block.raw)
+  assert.equal(source.slice(block.labels![0].value.start, block.labels![0].value.end), 'alg:exhaustive')
+  assert.equal(block.children?.[1].kind, 'bold')
+  const lines = block.body!
+  assert.deepEqual(lines.map(line => [line.algorithmLine!.role, line.algorithmLine!.number, line.algorithmLine!.depth, line.algorithmLine!.leading]), [
+    ['input', undefined, 0, undefined],
+    ['output', undefined, 0, undefined],
+    ['step', 1, 0, undefined],
+    ['step', 2, 0, 'for'],
+    ['step', 3, 1, 'if'],
+    ['step', 4, 2, undefined],
+    ['step', 5, 1, 'else if'],
+    ['step', 6, 2, 'return'],
+    ['step', 7, 1, 'else'],
+    ['step', 8, 2, 'loop'],
+    ['step', 9, 3, undefined],
+    ['step', 10, 2, 'end loop'],
+    ['step', 11, 1, 'end if'],
+    ['step', 12, 0, 'end for'],
+    ['step', 13, 0, 'return'],
+  ])
+  const edit = lines[5].children![0]
+  assert.equal(replaceSourceSpan(source, edit, edit.raw, '更新搜索范围'), source.replace('缩小搜索范围', '更新搜索范围'))
+  assert.ok(doc.blocks.some(item => item.kind === 'paragraph' && item.raw.includes('下面继续讨论算法。')))
+})
+
+test('伪代码中未知命令或未闭合的控制结构保留为完整源码块', () => {
+  for (const steps of ['\\AlgoCustom{内容}', '\\AlgoFor{$k=1$}\\AlgoEnd{if}']) {
+    const raw = '\\begin{pseudocode}{算法}\\begin{algosteps}' + steps + '\\end{algosteps}\\end{pseudocode}'
+    const doc = parseVisualLatex('\\begin{document}\n' + raw + '\n后一段\n\\end{document}')
+    assert.ok(doc.blocks.some(block => block.kind === 'source' && block.raw === raw))
+    assert.ok(doc.blocks.some(block => block.kind === 'paragraph' && block.raw.includes('后一段')))
+  }
+})
+
 test('段落高亮保留内文位置与颜色', () => {
   const source = String.raw`\begin{document}
 \noindent\colorbox{yellow!25}{%

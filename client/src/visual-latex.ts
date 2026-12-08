@@ -10,7 +10,7 @@ export type InlineNode = SourceSpan & {
   name?: string
 }
 export type VisualBlock = SourceSpan & {
-  kind: 'paragraph' | 'heading' | 'list' | 'math' | 'source' | 'title' | 'abstract' | 'theorem' | 'algorithm' | 'highlight' | 'figure' | 'table' | 'blank'
+  kind: 'paragraph' | 'heading' | 'list' | 'math' | 'source' | 'title' | 'abstract' | 'theorem' | 'algorithm' | 'algorithm-line' | 'highlight' | 'figure' | 'table' | 'blank'
   raw: string
   level?: number
   title?: SourceSpan
@@ -21,6 +21,7 @@ export type VisualBlock = SourceSpan & {
   labels?: { span: SourceSpan; value: SourceSpan }[]
   name?: string
   body?: VisualBlock[]
+  algorithmLine?: { role: 'input' | 'output' | 'step'; depth: number; number?: number; leading?: string; trailing?: string }
   author?: SourceSpan
   date?: SourceSpan
   caption?: SourceSpan
@@ -92,11 +93,17 @@ export function visibleOffsetForSource(raw: string, sourceOffset: number): numbe
   return visible
 }
 
-function group(source: string, start: number): SourceSpan | null {
+function group(source: string, start: number, limit = source.length): SourceSpan | null {
   if (source[start] !== '{') return null
   let depth = 0
-  for (let i = start; i < source.length; i++) {
-    if (source[i] === '\\' && i + 1 < source.length) { i++; continue }
+  for (let i = start; i < limit; i++) {
+    if (source[i] === '\\' && i + 1 < limit) { i++; continue }
+    if (source[i] === '%') {
+      const end = source.indexOf('\n', i)
+      if (end < 0 || end >= limit) return null
+      i = end
+      continue
+    }
     if (source[i] === '{') depth++
     if (source[i] === '}' && --depth === 0) return { start: start + 1, end: i }
   }
@@ -191,18 +198,13 @@ function rawBlock(source: string, start: number, end: number): VisualBlock {
 }
 
 function environmentClose(source: string, from: number, name: string, limit: number): number {
-  const opening = `\\begin{${name}}`
-  const closing = `\\end{${name}}`
+  const tokens = /\\(begin|end)\{([^{}\r\n]+)\}|\\[^\r\n]|%[^\r\n]*/g
+  tokens.lastIndex = from
   let depth = 1
-  let cursor = from
-  while (cursor < limit) {
-    const nextOpen = source.indexOf(opening, cursor)
-    const nextClose = source.indexOf(closing, cursor)
-    if (nextClose < 0 || nextClose >= limit) return -1
-    if (nextOpen >= 0 && nextOpen < nextClose) { depth++; cursor = nextOpen + opening.length; continue }
-    depth--
-    if (depth === 0) return nextClose
-    cursor = nextClose + closing.length
+  for (let match = tokens.exec(source); match && tokens.lastIndex <= limit; match = tokens.exec(source)) {
+    if (match[2] !== name) continue
+    depth += match[1] === 'begin' ? 1 : -1
+    if (depth === 0) return match.index
   }
   return -1
 }
@@ -232,6 +234,80 @@ function followingLabels(source: string, from: number, limit: number, multiline:
     cursor = end
   }
   return { end: labels.length ? cursor : from, labels }
+}
+
+const algorithmCommands: Record<string, { role?: 'input' | 'output'; leading?: string; trailing?: string; opens?: string; branch?: boolean; noArgument?: boolean; closes?: boolean }> = {
+  Input: { role: 'input' },
+  Output: { role: 'output' },
+  Line: {},
+  If: { leading: 'if', trailing: 'then', opens: 'if' },
+  ElseIf: { leading: 'else if', trailing: 'then', branch: true },
+  Else: { leading: 'else', branch: true, noArgument: true },
+  For: { leading: 'for', trailing: 'do', opens: 'for' },
+  While: { leading: 'while', trailing: 'do', opens: 'while' },
+  Loop: { leading: 'loop', opens: 'loop', noArgument: true },
+  End: { closes: true },
+  Return: { leading: 'return' },
+}
+
+function pseudocodeBlock(source: string, start: number, from: number, closeAt: number): VisualBlock | null {
+  const trivia = /(?:\s+|%[^\r\n]*)*/y
+  const token = /\\(?:Algo([A-Za-z]+)|((?:begin|end))\{algosteps\})/y
+  const skipTrivia = (offset: number) => {
+    trivia.lastIndex = offset
+    trivia.exec(source)
+    return Math.min(trivia.lastIndex, closeAt)
+  }
+  const title = group(source, skipTrivia(from), closeAt)
+  if (!title) return null
+  const attached = followingLabels(source, skipTrivia(title.end + 1), closeAt, true)
+  const body: VisualBlock[] = []
+  const nesting: { name: string; elseSeen?: boolean }[] = []
+  let inSteps = false
+  let number = 0
+
+  for (let cursor = skipTrivia(attached.end); cursor < closeAt; cursor = skipTrivia(token.lastIndex)) {
+    token.lastIndex = cursor
+    const match = token.exec(source)
+    if (!match || token.lastIndex > closeAt) return null
+    if (match[2]) {
+      const opening = match[2] === 'begin'
+      if (inSteps === opening || nesting.length) return null
+      inSteps = opening
+      if (opening) number = 0
+      continue
+    }
+    if (!Object.hasOwn(algorithmCommands, match[1])) return null
+    const command = algorithmCommands[match[1]]
+    if (Boolean(command.role) === inSteps) return null
+    const value = command.noArgument ? null : group(source, skipTrivia(token.lastIndex), closeAt)
+    if (!command.noArgument && !value) return null
+    const end = value ? value.end + 1 : token.lastIndex
+    token.lastIndex = end
+    const scope = nesting.at(-1)
+    let depth = nesting.length
+    let leading = command.leading
+    if (command.branch) {
+      if (scope?.name !== 'if' || scope.elseSeen) return null
+      if (match[1] === 'Else') scope.elseSeen = true
+      depth--
+    }
+    if (command.closes) {
+      if (!scope || !value || source.slice(value.start, value.end).trim() !== scope.name) return null
+      leading = 'end ' + scope.name
+      nesting.pop()
+      depth--
+    }
+    if (command.opens) nesting.push({ name: command.opens })
+    body.push({
+      kind: 'algorithm-line', start: cursor, end, raw: source.slice(cursor, end),
+      algorithmLine: { role: command.role ?? 'step', depth, number: inSteps ? ++number : undefined, leading, trailing: command.trailing },
+      children: value && !command.closes ? inline(source, value.start, value.end) : undefined,
+    })
+  }
+  if (inSteps || !body.length) return null
+  const end = closeAt + '\\end{pseudocode}'.length
+  return { kind: 'algorithm', start, end, raw: source.slice(start, end), body, title, labels: attached.labels, children: inline(source, title.start, title.end) }
 }
 
 function commandArgument(source: string, start: number, end: number, command: string): SourceSpan | undefined {
@@ -385,6 +461,27 @@ function parseBlocks(source: string, bodyStart: number, bodyEnd: number, title?:
         const attached = followingLabels(source, i + structured[0].length, closeAt, true)
         blocks.push({ kind: structured[1] === 'abstract' ? 'abstract' : 'theorem', name: structured[1] === 'abstract' ? '摘要' : structured[1], start: i, end, raw: source.slice(i, end), labels: attached.labels, body: parseBlocks(source, attached.end, closeAt), summary: structured[2] })
         i = end
+        continue
+      }
+    }
+    const pseudocode = rest.match(/^[ \t]*\\begin\{pseudocode\}/)
+    if (pseudocode) {
+      const from = i + pseudocode[0].length
+      const closeAt = environmentClose(source, from, 'pseudocode', bodyEnd)
+      if (closeAt >= 0) {
+        const end = closeAt + '\\end{pseudocode}'.length
+        blocks.push(pseudocodeBlock(source, i, from, closeAt) ?? rawBlock(source, i, end))
+        i = end
+        continue
+      }
+    }
+    const samepage = rest.match(/^[ \t]*\\begin\{samepage\}/)
+    if (samepage) {
+      const from = i + samepage[0].length
+      const closeAt = environmentClose(source, from, 'samepage', bodyEnd)
+      if (closeAt >= 0) {
+        for (const child of parseBlocks(source, from, closeAt, title)) blocks.push(child)
+        i = closeAt + '\\end{samepage}'.length
         continue
       }
     }

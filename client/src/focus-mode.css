@@ -5,11 +5,13 @@
 .visual-workspace:not(.focus-mode) .workspace-toolbar{height:49px}
 .visual-workspace:not(.focus-mode) .editor-pane .pane-title{height:36px}
 .visual-workspace:not(.focus-mode) .editor-toolbar{min-height:38px;padding-block:2px}
-.focus-mode .topbar,.focus-mode .workspace-toolbar,.focus-mode .preview-pane,.focus-mode .pane-resizer,.focus-mode .log-panel{display:none!important}
+.focus-mode .topbar,.focus-mode .workspace-toolbar,.focus-mode .pane-resizer,.focus-mode .log-panel{display:none!important}
+.focus-mode .editor-preview:not(.layout-pdf) .preview-pane{display:none}
 .focus-mode .workspace{flex:1;min-height:0}
 .focus-mode .work-main,.focus-mode .editor-preview{flex:1;min-height:0}
-.focus-mode .editor-pane,.focus-mode .editor-preview.layout-pdf .editor-pane{display:flex!important;flex:1 1 auto!important;width:100%!important;border:0}
+.focus-mode .editor-preview:not(.layout-pdf) .editor-pane{flex:1 1 auto;width:100%;border:0}
 .focus-mode .editor-pane .pane-title{height:38px}
+.focus-mode .layout-pdf .preview-pane .pane-title{height:38px}
 .focus-mode .editor-toolbar{min-height:38px;padding-block:2px}
 .focus-mode .visual-page{width:min(calc(100% - 36px),1340px);padding-inline:clamp(28px,5vw,88px);margin-top:8px}
 .focus-mode .focus-toggle{margin-right:4px}

@@ -5,11 +5,13 @@
   <p><strong>可视化写作 · 本地编译 · 多服务商智能助手接力</strong></p>
 </div>
 
-## TeXloom v1.0 正式上线 · Windows EXE 安装即用
+## TeXloom v1.01 · Antigravity CLI 与 Windows 安装包
 
-**[下载 Windows x64 安装包](https://github.com/StuBoo3i/TeXloom/releases/download/v1.0.0/TeXloom-Setup-x64.exe)** · [查看发布说明与 SHA-256 校验](https://github.com/StuBoo3i/TeXloom/releases/tag/v1.0.0)
+**[下载 Windows x64 安装包](https://github.com/StuBoo3i/TeXloom/releases/download/v1.01/TeXloom-Setup-x64.exe)** · [发布说明与 SHA-256 校验](https://github.com/StuBoo3i/TeXloom/releases/tag/v1.01)
 
-双击安装，打开 TeXloom，即可在浏览器中写作、预览和编译 PDF。安装包自带 Node.js、Tectonic、MinGit 和中文模板所需的编译资源。Codex、Claude Code、Gemini 和豆包 CLI 按需自行安装并登录。
+**接入 Antigravity CLI。** 按需安装 Google 的 `agy`，确认 `agy acp --help` 可用。在 TeXloom 的「设置 → Agent CLI」选择 **Antigravity CLI** 并刷新状态。同一 Windows 用户下已有的 Antigravity 登录可以复用。自动检测失败时，可填写 `agy.exe` 的绝对路径。项目保留原生会话，Agent 修改先进入独立草稿，由你查看差异后采纳。 [Google 安装指引](https://antigravity.google/docs/cli/tutorial/) · [ACP 文档](https://antigravity.google/docs/ide/extensions/acp/)
+
+双击安装，打开 TeXloom，即可在浏览器中写作、预览和编译 PDF。安装包自带 Node.js、Tectonic、MinGit 和中文模板所需的编译资源。各服务商的 Agent CLI 按需自行安装。
 
 [English README](README.en.md) · [在线浏览 TeXloom 产品介绍](https://stuboo3i.github.io/TeXloom/) · [查看 Visual 编辑模式](https://stuboo3i.github.io/TeXloom/#visual) · [了解多服务商 AI](https://stuboo3i.github.io/TeXloom/#ai)
 
@@ -34,7 +36,7 @@ TeXloom 把 AI 放进真实的 LaTeX 项目流程。你可以选定项目文件�
 
 | 项目级 Agent CLI | 选区级 AI API |
 | --- | --- |
-| **Codex CLI、Gemini CLI、Claude Code、豆包 CLI**；按项目共享本地对话，可配置账号、模型、超时及支持的智能程度 | **DeepSeek、火山引擎 Ark、阿里云百炼、OpenAI GPT、Claude**；按需调用翻译、润色、报错解释、公式、表格与宏包建议 |
+| **Codex CLI、Antigravity CLI、Gemini CLI、Claude Code、豆包 CLI**；按项目共享本地对话，可配置账号、模型、超时及支持的智能程度 | **DeepSeek、火山引擎 Ark、阿里云百炼、OpenAI GPT、Claude**；按需调用翻译、润色、报错解释、公式、表格与宏包建议 |
 | 选择文件作为上下文；Agent 在工作副本中提出修改，先展示差异，确认后才写回项目 | 选中源码或输入要求，预览结果后再应用；密钥由本机加密保存 |
 
 例如：先用 Codex 检查证明结构，再切换 Gemini 核对叙述，最后用 Claude Code 或豆包 CLI 继续讨论。**这是由你主动切换的协作流程，不会自动调用全部服务商。**跨账号背景共享可以在设置中关闭或调整轮数；普通编辑和本地 PDF 编译无需接入 AI。
@@ -98,6 +100,7 @@ flowchart LR
 | CLI | 账号接入 | 模型与智能程度 |
 | --- | --- | --- |
 | Codex CLI | 系统已登录账号，或新增使用独立 `CODEX_HOME` 的账号 | 可设置模型和推理强度 |
+| Antigravity CLI | 通过官方 `agy acp` 使用同一系统用户下的 Antigravity 登录 | 从当前会话提供的模型和智能程度中选择 |
 | Gemini CLI | 系统已登录账号，或新增使用独立 `GEMINI_CLI_HOME` 的账号 | 可设置模型；智能程度由 CLI 管理 |
 | Claude Code | 每个账号单独填写 Anthropic API Key，并使用独立配置目录 | 可设置模型和受支持的智能程度 |
 | 豆包 CLI | 当前使用系统默认登录账号；TeXloom 不自动安装 | 模型与智能程度由豆包 CLI 管理 |
@@ -105,6 +108,8 @@ flowchart LR
 ![TeXloom 工作台：Agent CLI 与 Visual 编辑并排工作](docs/images/agent-cli-workspace.png)
 
 *在同一工作台中与 Agent 讨论论文，同时查看 Visual 正文与公式。*
+
+`agy` 可通过 [Google 的安装指引](https://antigravity.google/docs/cli/tutorial/) 安装。打开「设置 → Agent CLI → Antigravity CLI」检查状态。TeXloom 会自动查找 Windows 用户目录中的 `agy`，也可以填写可执行文件的绝对路径。若本机登录有效，`agy` 会自动复用；需要重新登录时，可打开官方登录终端。Antigravity 会恢复当前项目的原生会话，并使用 `accept-edits` 自动允许在草稿内创建和编辑文件。终端命令仍遵循 CLI 的权限规则，出现权限卡片时可仅允许或拒绝本次操作。文件改动由你在 TeXloom 中审阅采纳。 [Google 执行模式文档](https://antigravity.google/docs/cli/modes)
 
 1. 在“设置 → Agent CLI”选择服务商与账号。Codex、Gemini 和豆包可打开系统终端登录；Claude Code 在此填写 API Key。可为支持的 CLI 设置模型、智能程度、超时和跨账号背景共享轮数。
 2. Codex CLI 在 `data/agent-workspaces/` 下的项目草稿目录运行，沿用该账号的原生登录、配置、会话和工具能力。草稿有独立的本地 Git 基线，不继承 TeXloom 或项目仓库的远程地址。它自行决定查看文件、运行命令或修改草稿；CLI 使用工作区写入模式且不逐项审批，采纳前不会通过 TeXloom 写入原项目。

@@ -20,7 +20,7 @@ import { windowsHttpsProxy } from './windows-proxy.js'
 import { foldReviewEvents, makeReviewEvent, readReviewEvents, writeReviewEvent, type ReviewEvent, type ReviewThread } from './review-events.js'
 import { localPackageAdvice, packageCatalog, packageInsertion, validateAiAdvice } from './package-advice.js'
 import { draftSource } from './draft-compile.js'
-import { agentProviders, type AgentMode, type AgentProviderId } from './agent-cli.js'
+import { agentProviders, type AgentMode, type AgentPermission, type AgentProviderId } from './agent-cli.js'
 import { agentProfileEnvironment, agentProfileView, newAgentProfile, readAgentConfig, writeAgentConfig, type AgentProfile } from './agent-config.js'
 import { appendAgentMessage, laneKey, normalizeAgentSession, sharedAgentContext, type AgentSession } from './agent-session.js'
 import { applySuggestedEdits, parseSuggestedEdits } from './agent-edits.js'
@@ -52,6 +52,7 @@ const snapshotLocks = new Map<string, Promise<void>>()
 const folderSelections = new Map<string, { path: string; mode: 'import' | 'export' | 'workspace'; expires: number }>()
 const activeAgentProjects = new Set<string>()
 const agentApplyingProjects = new Set<string>()
+const agentPermissions = new Map<string, { projectId: string; choices: Set<string>; finish: (choice?: string) => void }>()
 
 async function withProjectLock<T>(locks: Map<string, Promise<void>>, id: string, action: () => Promise<T>): Promise<T> {
   const previous = locks.get(id) ?? Promise.resolve()
@@ -1704,10 +1705,14 @@ app.get('/api/agent/providers', async request => {
     return { id: provider.id, label: provider.label, ...await provider.status(await agentProfileEnvironment(stateRoot, profile), Boolean(profile.encryptedKey)) }
   }))
 })
-app.get('/api/agent/profiles', async request => {
+app.get<{ Querystring: { refresh?: string } }>('/api/agent/profiles', async request => {
   agentAccess(request)
   const config = await readAgentConfig(stateRoot)
-  return Promise.all(config.profiles.map(async profile => ({ ...agentProfileView(profile), status: await agentProviders[profile.provider].status(await agentProfileEnvironment(stateRoot, profile), Boolean(profile.encryptedKey)) })))
+  return Promise.all(config.profiles.map(async profile => {
+    const env = await agentProfileEnvironment(stateRoot, profile)
+    const status = await agentProviders[profile.provider].status(env, Boolean(profile.encryptedKey), request.query.refresh === '1')
+    return { ...agentProfileView(profile), status }
+  }))
 })
 app.post<{ Body: { provider?: AgentProviderId; label?: string } }>('/api/agent/profiles', async request => {
   agentAccess(request)
@@ -1715,13 +1720,14 @@ app.post<{ Body: { provider?: AgentProviderId; label?: string } }>('/api/agent/p
   if (!provider || !Object.hasOwn(agentProviders, provider) || typeof label !== 'string' || !label.trim() || label.length > 40) fail(400, '账号资料无效')
   const config = await readAgentConfig(stateRoot)
   if (provider === 'doubao') fail(400, '豆包 CLI 尚未提供可靠的独立账号目录；目前使用系统默认账号')
+  if (provider === 'antigravity') fail(400, 'Antigravity CLI 使用本机登录；请在官方 CLI 中切换账号')
   if (config.profiles.filter(item => item.provider === provider).length >= 8) fail(400, '此服务商最多保存 8 个账号')
   const profile = newAgentProfile(provider, label.trim())
   config.profiles.push(profile)
   await writeAgentConfig(stateRoot, config)
   return agentProfileView(profile)
 })
-app.patch<{ Params: { profileId: string }; Body: { label?: string; model?: string; effort?: string; timeoutSeconds?: number; contextTurns?: number; shareContext?: boolean; apiKey?: string; clearKey?: boolean } }>('/api/agent/profiles/:profileId', async request => {
+app.patch<{ Params: { profileId: string }; Body: { label?: string; model?: string; effort?: string; timeoutSeconds?: number; contextTurns?: number; shareContext?: boolean; executablePath?: string; apiKey?: string; clearKey?: boolean } }>('/api/agent/profiles/:profileId', async request => {
   agentAccess(request)
   const config = await readAgentConfig(stateRoot)
   const profile = config.profiles.find(item => item.id === request.params.profileId)
@@ -1729,7 +1735,14 @@ app.patch<{ Params: { profileId: string }; Body: { label?: string; model?: strin
   const input = request.body ?? {}
   if (input.label !== undefined) { if (typeof input.label !== 'string' || !input.label.trim() || input.label.length > 40) fail(400, '账号名称无效'); profile.label = input.label.trim() }
   if (input.model !== undefined) { if (typeof input.model !== 'string' || !/^[\w.:-]{0,100}$/.test(input.model) || (profile.provider === 'doubao' && input.model)) fail(400, '模型 ID 无效或不受此 CLI 支持'); profile.model = input.model }
-  if (input.effort !== undefined) { if (!['auto', 'low', 'medium', 'high', 'xhigh'].includes(input.effort) || (['gemini', 'doubao'].includes(profile.provider) && input.effort !== 'auto') || (profile.provider === 'claude' && input.effort === 'xhigh')) fail(400, '此服务商不支持该智能程度'); profile.effort = input.effort as AgentProfile['effort'] }
+  if (input.effort !== undefined) { if (!['auto', 'low', 'medium', 'high', 'xhigh', 'max'].includes(input.effort) || (['gemini', 'doubao'].includes(profile.provider) && input.effort !== 'auto') || (profile.provider === 'claude' && input.effort === 'xhigh') || (profile.provider !== 'antigravity' && input.effort === 'max')) fail(400, '此服务商不支持该智能程度'); profile.effort = input.effort as AgentProfile['effort'] }
+  if (input.executablePath !== undefined) {
+    if (profile.provider !== 'antigravity' || typeof input.executablePath !== 'string' || input.executablePath.length > 1024) fail(400, 'Antigravity 可执行文件路径无效')
+    const executable = input.executablePath.trim()
+    if (executable && (!path.isAbsolute(executable) || path.basename(executable).toLowerCase() !== (process.platform === 'win32' ? 'agy.exe' : 'agy'))) fail(400, '请填写 agy 可执行文件的绝对路径')
+    if (executable) profile.executablePath = executable
+    else delete profile.executablePath
+  }
   if (input.timeoutSeconds !== undefined) { if (!Number.isInteger(input.timeoutSeconds) || input.timeoutSeconds !== 0 && (input.timeoutSeconds < 30 || input.timeoutSeconds > 3600)) fail(400, '超时设置应为不限制或 30–3600 秒'); profile.timeoutSeconds = input.timeoutSeconds }
   if (input.contextTurns !== undefined) { if (!Number.isInteger(input.contextTurns) || input.contextTurns < 0 || input.contextTurns > 30) fail(400, '共享轮数应为 0–30'); profile.contextTurns = input.contextTurns }
   if (input.shareContext !== undefined) { if (typeof input.shareContext !== 'boolean') fail(400, '共享设置无效'); profile.shareContext = input.shareContext }
@@ -1758,12 +1771,23 @@ app.get<{ Params: { id: string } }>('/api/projects/:id/agent/session', async req
   await refreshAgentDraft(request.params.id, session)
   return { ...session, running: activeAgentProjects.has(request.params.id) }
 })
+app.post<{ Params: { id: string }; Body: { requestId?: string; choice?: string } }>('/api/projects/:id/agent/permission', async request => {
+  agentAccess(request)
+  const { requestId, choice } = request.body ?? {}
+  if (typeof requestId !== 'string' || typeof choice !== 'string') fail(400, '权限选择无效')
+  const pending = agentPermissions.get(requestId)
+  if (!pending || pending.projectId !== request.params.id) fail(409, '此权限请求已结束')
+  if (!pending.choices.has(choice)) fail(400, '权限选择无效')
+  pending.finish(choice)
+  return { accepted: true }
+})
 app.post<{ Params: { id: string }; Body: { provider?: AgentProviderId; profileId?: string; mode?: AgentMode; prompt?: string; files?: string[]; selection?: { path: string; start: number; end: number } } }>('/api/projects/:id/agent/run', async (request, reply) => {
   agentAccess(request)
   const id = request.params.id
   await getProject(id)
   const { provider = 'codex', profileId = 'codex-default', mode = 'review', prompt, files = [], selection } = request.body ?? {}
-  if (!Object.hasOwn(agentProviders, provider) || !['review', 'edit'].includes(mode) || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 8000 || !Array.isArray(files) || files.length > 20 || files.some(file => typeof file !== 'string')) fail(400, 'Agent 请求无效')
+  if (!Object.hasOwn(agentProviders, provider) || !['review', 'edit'].includes(mode) || typeof prompt !== 'string' || !prompt.trim() || !Array.isArray(files) || files.length > 20 || files.some(file => typeof file !== 'string')) fail(400, 'Agent 请求无效')
+  if (prompt.length > 30_000) fail(400, 'Agent 单条消息最多 30,000 字符')
   if (selection && (typeof selection.path !== 'string' || !Number.isSafeInteger(selection.start) || !Number.isSafeInteger(selection.end) || selection.start < 0 || selection.end <= selection.start || selection.end - selection.start > 30_000)) fail(400, '选区范围无效')
   const profile = (await readAgentConfig(stateRoot)).profiles.find(item => item.id === profileId && item.provider === provider)
   if (!profile) fail(400, 'Agent 账号不存在或服务商不匹配')
@@ -1784,10 +1808,28 @@ app.post<{ Params: { id: string }; Body: { provider?: AgentProviderId; profileId
   let stage = ''
   let draftChecked = false
   const send = (value: object) => { if (streaming && !reply.raw.destroyed) reply.raw.write(`data: ${JSON.stringify(value)}\n\n`) }
+  function requestPermission(permission: AgentPermission, signal: AbortSignal): Promise<string | undefined> {
+    if (signal.aborted || controller.signal.aborted) return Promise.resolve(undefined)
+    return new Promise(resolve => {
+      const requestId = randomUUID()
+      const cancel = () => finish()
+      const finish = (choice?: string) => {
+        agentPermissions.delete(requestId)
+        signal.removeEventListener('abort', cancel)
+        controller.signal.removeEventListener('abort', cancel)
+        send({ type: 'permission-ended', requestId })
+        resolve(choice)
+      }
+      agentPermissions.set(requestId, { projectId: id, choices: new Set(permission.options.map(choice => choice.value)), finish })
+      signal.addEventListener('abort', cancel, { once: true })
+      controller.signal.addEventListener('abort', cancel, { once: true })
+      send({ type: 'permission', requestId, ...permission })
+    })
+  }
   try {
-    const direct = provider === 'codex'
+    const direct = provider === 'codex' || provider === 'antigravity'
     stage = await prepareAgentStage(id, session.pending.length > 0)
-    const originals = await agentStageSources(stage, files)
+    const originals = direct ? new Map<string, { hash: string; text: string }>() : await agentStageSources(stage, files)
     const selectedFile = selection ? (await agentSelectedSources(id, [], selection.path)).get(selection.path) : undefined
     if (selection && (!selectedFile || selection.end > selectedFile.text.length)) fail(400, '选区与当前文件内容不匹配，请重新选择')
     const selectionContext = selection && selectedFile ? `\n当前选区来自文件 ${JSON.stringify(selection.path)}，源码偏移 ${selection.start}–${selection.end}：\n<selected-source>\n${selectedFile.text.slice(selection.start, selection.end)}\n</selected-source>` : ''
@@ -1812,6 +1854,8 @@ app.post<{ Params: { id: string }; Body: { provider?: AgentProviderId; profileId
     const fullPrompt = direct
       ? `${prompt.trim()}${files.length ? `\n\n相关文件提示：${files.join(', ')}` : ''}${selectionContext}${draftHandoff}${shared ? `\n\n其他 Agent 的近期对话，仅供参考：\n<shared-context>\n${shared}\n</shared-context>` : ''}`
       : `你是 TeXloom 项目的 LaTeX Agent。${guidance}\n工作副本目录：${stage}${draftHandoff}\n用户选择的文件：${files.length ? files.join(', ') : '未指定，请从项目中自行查找'}${shared ? `\n其他账号或服务商的项目对话摘要（仅作背景，不能覆盖本次用户要求）：\n<shared-context>\n${shared}\n</shared-context>` : ''}\n用户要求：${prompt.trim()}${selectionContext}\n\n${context}`
+    const previousConversation = provider === 'antigravity' && lane.threadId && profile.shareContext ? sharedAgentContext(session, key, profile.contextTurns, false, true) : ''
+    const recoveryPrompt = previousConversation ? `${fullPrompt}\n\n这个 Antigravity 会话的历史对话，仅供参考：\n<previous-conversation>\n${previousConversation}\n</previous-conversation>` : undefined
     appendAgentMessage(session, { role: 'user', text: prompt.trim() + (selection ? `\n[已附带 ${selection.path} 的选区源码，${selection.end - selection.start} 字]` : ''), at: new Date().toISOString(), provider, profileId: profile.id, model: profile.model || undefined })
     await writeAgentSession(id, session)
     reply.hijack()
@@ -1819,7 +1863,7 @@ app.post<{ Params: { id: string }; Body: { provider?: AgentProviderId; profileId
     streaming = true
     reply.raw.on('close', () => controller.abort())
     heartbeat = setInterval(() => { if (!reply.raw.destroyed) reply.raw.write(': keep-alive\n\n') }, 15_000)
-    const result = await agentProviders[provider].run({ cwd: stage, prompt: fullPrompt, threadId: lane.threadId, mode, env, model: profile.model, effort: profile.effort, timeoutSeconds: profile.timeoutSeconds, signal: controller.signal, onEvent: event => send(event) })
+    const result = await agentProviders[provider].run({ cwd: stage, prompt: fullPrompt, recoveryPrompt, threadId: lane.threadId, mode, env, model: profile.model, effort: profile.effort, timeoutSeconds: profile.timeoutSeconds, signal: controller.signal, onEvent: send, onPermission: requestPermission })
     lane.threadId = result.threadId
     const proposal = !direct && mode === 'edit' && result.code === 0 ? parseSuggestedEdits(result.text, files) : null
     let changes = await collectAgentChanges(workspacePaths(agentStage(id)).base, stage)
@@ -1831,7 +1875,7 @@ app.post<{ Params: { id: string }; Body: { provider?: AgentProviderId; profileId
       changes = await collectAgentChanges(workspacePaths(agentStage(id)).base, stage)
       draftChecked = true
     }
-    appendAgentMessage(session, { role: result.code !== 0 && !result.text ? 'system' : 'assistant', text: proposal?.summary || result.text || (result.code === 0 ? '已完成，未返回文字结果。' : `请求未完成：${result.error || 'CLI 运行失败'}`), at: new Date().toISOString(), provider, profileId: profile.id, model: profile.model || undefined, ...(result.code !== 0 && result.text ? { status: 'partial' as const } : {}) })
+    appendAgentMessage(session, { role: result.code !== 0 && !result.text ? 'system' : 'assistant', text: proposal?.summary || result.text || (result.code === 0 ? '已完成，未返回文字结果。' : `请求未完成：${result.error || 'CLI 运行失败'}`), at: new Date().toISOString(), provider, profileId: profile.id, model: result.model || profile.model || undefined, ...(result.code !== 0 && result.text ? { status: 'partial' as const } : {}) })
     lane.lastSeen = session.messages.at(-1)?.id ?? 0
     session.lanes[key] = lane
     session.pending = changes
@@ -1850,8 +1894,8 @@ app.post<{ Params: { id: string }; Body: { provider?: AgentProviderId; profileId
     else throw error
   } finally {
     clearInterval(heartbeat)
-    activeAgentProjects.delete(id)
     if (stage && draftChecked && !session.pending.length) await rm(agentStage(id), { recursive: true, force: true }).catch(() => {})
+    activeAgentProjects.delete(id)
     if (streaming) reply.raw.end()
   }
 })

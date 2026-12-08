@@ -3,20 +3,25 @@ import { rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { readCodexAccount, type CodexAccount } from './codex-account.js'
 import { resolveCodexCommand } from './codex-command.js'
+import { antigravityProvider } from './antigravity-agent.js'
 
-export type AgentProviderId = 'codex' | 'claude' | 'gemini' | 'doubao'
+export const agentProviderIds = ['codex', 'claude', 'gemini', 'doubao', 'antigravity'] as const
+export type AgentProviderId = typeof agentProviderIds[number]
+export function isAgentProvider(value: unknown): value is AgentProviderId { return agentProviderIds.some(id => id === value) }
 export type AgentMode = 'review' | 'edit'
 export type AgentChange = { path: string; kind: 'created' | 'modified' | 'deleted'; beforeHash?: string; afterHash?: string; beforeSize: number; afterSize: number; binary: boolean; before?: string; after?: string }
-export type AgentEvent = { type: 'thread' | 'text' | 'tool' | 'error' | 'failed' | 'done'; text?: string; threadId?: string }
-export type AgentRunOptions = { cwd: string; prompt: string; threadId?: string; mode: AgentMode; env: NodeJS.ProcessEnv; model: string; effort: string; timeoutSeconds: number; signal?: AbortSignal; onEvent: (event: AgentEvent) => void }
-export type AgentStatus = { installed: boolean; authenticated: boolean; detail: string; account?: CodexAccount }
+export type AgentChoice = { value: string; label: string }
+export type AgentPermission = { title: string; options: Array<AgentChoice & { kind: 'allow_once' | 'reject_once' }> }
+export type AgentEvent = { type: 'thread' | 'text' | 'delta' | 'tool' | 'error' | 'failed' | 'done'; text?: string; threadId?: string }
+export type AgentRunOptions = { cwd: string; prompt: string; recoveryPrompt?: string; threadId?: string; mode: AgentMode; env: NodeJS.ProcessEnv; model: string; effort: string; timeoutSeconds: number; signal?: AbortSignal; onEvent: (event: AgentEvent) => void; onPermission?: (permission: AgentPermission, signal: AbortSignal) => Promise<string | undefined> }
+export type AgentStatus = { installed: boolean; authenticated: boolean; needsLogin?: boolean; detail: string; account?: CodexAccount; models?: AgentChoice[]; efforts?: AgentChoice[] }
 
 export interface CliAgentProvider {
   id: AgentProviderId
   label: string
-  status(env: NodeJS.ProcessEnv, keyConfigured?: boolean): Promise<AgentStatus>
+  status(env: NodeJS.ProcessEnv, keyConfigured?: boolean, refresh?: boolean): Promise<AgentStatus>
   login(env: NodeJS.ProcessEnv): void
-  run(options: AgentRunOptions): Promise<{ threadId?: string; text: string; code: number; error?: string }>
+  run(options: AgentRunOptions): Promise<{ threadId?: string; text: string; code: number; error?: string; model?: string }>
 }
 
 function spawnCli(command: string, args: string[], options: SpawnOptionsWithoutStdio): ChildProcessWithoutNullStreams {
@@ -252,4 +257,4 @@ export const doubaoProvider: CliAgentProvider = {
   },
 }
 
-export const agentProviders: Record<AgentProviderId, CliAgentProvider> = { codex: codexProvider, claude: claudeProvider, gemini: geminiProvider, doubao: doubaoProvider }
+export const agentProviders: Record<AgentProviderId, CliAgentProvider> = { codex: codexProvider, claude: claudeProvider, gemini: geminiProvider, doubao: doubaoProvider, antigravity: antigravityProvider }

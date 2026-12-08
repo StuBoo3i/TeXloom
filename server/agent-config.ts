@@ -1,11 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { AgentProviderId } from './agent-cli.js'
+import { isAgentProvider, type AgentProviderId } from './agent-cli.js'
 import { windowsHttpsProxy } from './windows-proxy.js'
 
-export type AgentEffort = 'auto' | 'low' | 'medium' | 'high' | 'xhigh'
-export type AgentProfile = { id: string; provider: AgentProviderId; label: string; isolated: boolean; model: string; effort: AgentEffort; timeoutSeconds: number; contextTurns: number; shareContext: boolean; encryptedKey?: string }
+export type AgentEffort = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export type AgentProfile = { id: string; provider: AgentProviderId; label: string; isolated: boolean; model: string; effort: AgentEffort; timeoutSeconds: number; contextTurns: number; shareContext: boolean; executablePath?: string; encryptedKey?: string }
 export type AgentConfig = { version: 1; profiles: AgentProfile[] }
 export type AgentProfileView = Omit<AgentProfile, 'encryptedKey'> & { keyConfigured: boolean }
 
@@ -14,6 +14,7 @@ export function defaultAgentConfig(): AgentConfig { return { version: 1, profile
   { id: 'gemini-default', provider: 'gemini', label: '系统默认账号', isolated: false, model: '', effort: 'auto', timeoutSeconds: 0, contextTurns: 12, shareContext: true },
   { id: 'claude-default', provider: 'claude', label: 'API Key 账号', isolated: true, model: '', effort: 'auto', timeoutSeconds: 0, contextTurns: 12, shareContext: true },
   { id: 'doubao-default', provider: 'doubao', label: '系统默认账号', isolated: false, model: '', effort: 'auto', timeoutSeconds: 0, contextTurns: 12, shareContext: true },
+  { id: 'antigravity-default', provider: 'antigravity', label: '系统默认账号', isolated: false, model: '', effort: 'auto', timeoutSeconds: 0, contextTurns: 12, shareContext: true },
 ] } }
 
 export function agentProfileView(profile: AgentProfile): AgentProfileView {
@@ -30,7 +31,7 @@ export async function readAgentConfig(root: string): Promise<AgentConfig> {
   try {
     const saved = JSON.parse(await readFile(path.join(root, 'data', 'agent-profiles.json'), 'utf8')) as AgentConfig
     if (!Array.isArray(saved.profiles)) return defaults
-    const profiles = saved.profiles.filter(item => item && typeof item.id === 'string' && /^(?:[a-f0-9-]{36}|(?:codex|claude|gemini|doubao)-default)$/.test(item.id) && ['codex', 'claude', 'gemini', 'doubao'].includes(item.provider)).map(item => ({ ...defaults.profiles.find(value => value.id === item.id), ...item }))
+    const profiles = saved.profiles.filter(item => item && typeof item.id === 'string' && isAgentProvider(item.provider) && (/^[a-f0-9-]{36}$/.test(item.id) || defaults.profiles.some(entry => entry.id === item.id && entry.provider === item.provider))).map(item => ({ ...defaults.profiles.find(value => value.id === item.id), ...item }))
     for (const entry of defaults.profiles) if (!profiles.some(item => item.id === entry.id)) profiles.push(entry)
     return { version: 1, profiles }
   } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return defaults; throw error }
@@ -51,6 +52,7 @@ export function agentProxyEnvironment(env: NodeJS.ProcessEnv, systemProxy: strin
 
 export async function agentProfileEnvironment(root: string, profile: AgentProfile): Promise<NodeJS.ProcessEnv> {
   const env = agentProxyEnvironment({ ...process.env }, windowsHttpsProxy())
+  if (profile.provider === 'antigravity' && profile.executablePath) env.TEXLOOM_AGY_EXECUTABLE = profile.executablePath
   if (profile.isolated) {
     for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY']) delete env[key]
     const home = path.join(root, 'data', 'agent-accounts', profile.id)

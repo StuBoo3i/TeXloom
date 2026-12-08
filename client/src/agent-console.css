@@ -20,3 +20,10 @@
 :root[data-dark-theme] .agent-message.assistant .agent-markdown,:root[data-dark-theme] .agent-activity .agent-markdown{color:var(--theme-text)}
 :root[data-dark-theme] .agent-markdown .katex{color:inherit}
 :root[data-dark-theme] .agent-message small,:root[data-dark-theme] .agent-profile-note{color:var(--theme-muted)}
+.agent-permissions{flex:none;max-height:30%;overflow:auto;padding:6px 8px;border-top:1px solid var(--theme-border)}
+.agent-permission{padding:8px;margin:4px 0;border:1px solid var(--theme-border);border-radius:6px;background:var(--theme-accent-soft);color:var(--theme-text)}
+.agent-permission pre{white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 Consolas,monospace;margin:6px 0 8px}
+.agent-permission>div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.agent-permission button{padding:4px 9px;border:1px solid var(--theme-border);border-radius:5px;background:var(--theme-surface);color:var(--theme-text);font:inherit}
+.agent-permission button.allow{border-color:var(--theme-accent);color:var(--theme-accent-strong)}
+.agent-permission button:disabled{opacity:.55}
